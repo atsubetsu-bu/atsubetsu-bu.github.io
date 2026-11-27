@@ -1,2 +1,1 @@
-# AdMob 登録後に管理画面から発行される app-ads.txt の1行をここへ貼り付けてください。
-# 例: google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+google.com, pub-5987709803817071, DIRECT, f08c47fec0942fa0
