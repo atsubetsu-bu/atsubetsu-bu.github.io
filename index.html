@@ -8,7 +8,135 @@
     :root {
       --bg: #0b0c0f;
       --surface: #14171c;
-      --border: rgba(255, 255, 255, 0.1);
+      --border: rgba(255, 255, 255, 0.1);<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="darkreader-lock">
+  <title>厚別部 — Apps &amp; Support</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0c0f;
+      --surface: #14171c;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f3f4f6;
+      --muted: #b4bcc8;
+      --accent: #69c7d0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 56px 20px 80px;
+    }
+    header {
+      margin-bottom: 36px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      text-align: center;
+    }
+    .banner-box {
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 0 16px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .banner {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .logo {
+      height: 36px;
+      width: auto;
+      align-self: flex-start;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    a.btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      color: #0b0c0f;
+      background: var(--accent);
+    }
+    a.btn.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    footer {
+      margin-top: 56px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="banner-box">
+        <img class="banner" src="./banner.webp" alt="厚別部">
+      </div>
+      <p class="sub">厚別部 公式アプリサポート・プライバシーポリシー / Official App Support &amp; Privacy Policy</p>
+    </header>
+
+    <section class="card">
+      <img class="logo" src="./allinco/logo.png" alt="AllinCo">
+      <p>完全端末内処理で安心な iPad 向けオールインワン動画編集アプリ。顔・物体追従モザイク、オフライン日本語文字起こし、テロップ・吹き出し・スタンプ、フェード・ディゾルブ・ワイプなどを搭載しています。</p>
+      <div class="links">
+        <a class="btn" href="./allinco/index.html">サポートページ / Support</a>
+        <a class="btn secondary" href="./allinco/privacy.html">プライバシーポリシー / Privacy Policy</a>
+      </div>
+    </section>
+
+    <footer>&copy; 2026 厚別部</footer>
+  </div>
+</body>
+</html>
+
       --text: #f3f4f6;
       --muted: #9ca3af;
       --accent: #69c7d0;
