@@ -96,24 +96,49 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 14px;
     }
     .feature {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .feature:hover {
+      border-color: rgba(105, 199, 208, 0.45);
+      transform: translateY(-2px);
+    }
+    .feature-tag {
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(105, 199, 208, 0.14);
+      color: var(--accent);
+      margin-bottom: 2px;
+    }
+    .feature-tag.gold {
+      background: rgba(255, 199, 106, 0.14);
+      color: var(--gold);
     }
     .feature h3 {
-      margin: 0 0 6px;
-      font-size: 14px;
+      margin: 0;
+      font-size: 14.5px;
       color: var(--text);
+      line-height: 1.45;
     }
     .feature p {
       margin: 0;
-      font-size: 13px;
+      font-size: 12.8px;
       color: var(--muted);
+      line-height: 1.65;
     }
     .video-grid {
       display: grid;
@@ -277,20 +302,49 @@
     <h2>主な機能</h2>
     <div class="grid">
       <div class="feature">
+        <span class="feature-tag">AI自動追従</span>
         <h3>モザイク・ぼかし・画像隠し</h3>
-        <p>顔ピッタリ／矩形の自動追従、固定モザイク、1コマ単位の手動補正、任意画像やアニメGIFでの隠しに対応。</p>
+        <p>顔ピッタリ／矩形の自動追従、固定モザイク、物体追跡に対応。見失った位置からの継続解析や1コマ単位の手動補正、任意画像・アニメGIFでの隠しにも対応。</p>
       </div>
       <div class="feature">
-        <h3>文字・吹き出し・自動文字起こし</h3>
-        <p>縦書き・吹き出し・カスタムフォント（.ttf/.otf）に加え、Whisper によるオフライン日本語文字起こしを搭載。</p>
+        <span class="feature-tag gold">オフラインAI</span>
+        <h3>自動文字起こし（ひらがな対応）</h3>
+        <p>Whisper による完全端末内の日本語文字起こしを搭載。漢字表記に加え、子ども・幼児向け動画に便利な「ひらがなのみ（自然な分かち書き）」変換にも対応。</p>
       </div>
       <div class="feature">
+        <span class="feature-tag">テロップ</span>
+        <h3>文字・吹き出し・カスタムフォント</h3>
+        <p>縦書き・横書き、通常／ギザギザ／心の声の吹き出し、縁取り・背景色・点滅表現に対応。お好みの .ttf / .otf フォントの取り込みもサポート。</p>
+      </div>
+      <div class="feature">
+        <span class="feature-tag">AI自動追従</span>
+        <h3>自動追従ズーム＆固定ズーム</h3>
+        <p>指定した人物や被写体を追いかけ続ける自動追従ズームと、任意の位置へ寄せる固定ズームを搭載。2本指ピンチで直感的に倍率を調整可能。</p>
+      </div>
+      <div class="feature">
+        <span class="feature-tag">AI顔認識</span>
+        <h3>美肌・美白補正（顔追従）</h3>
+        <p>映像内の顔を自動認識し、対象を選んで美肌・美白を自然に補正。複数人が映る動画でも、特定の人物だけにピンポイントで適用可能。</p>
+      </div>
+      <div class="feature">
+        <span class="feature-tag">AI人物分離</span>
+        <h3>人物背景ぼかし・画像差し替え</h3>
+        <p>人物と背景を自動分離し、背景だけをぼかしたり単色・任意の画像へ差し替え。人物境界のなじみ具合もスライダーで微調整可能。</p>
+      </div>
+      <div class="feature">
+        <span class="feature-tag">装飾</span>
         <h3>スタンプ＆画像オーバーレイ</h3>
-        <p>内蔵オリジナルスタンプ30種とマイスタンプ登録に対応。256色パレット着色・縁付け・2本指での縦横独立伸縮が可能。</p>
+        <p>内蔵オリジナルスタンプ30種＋マイスタンプ登録に対応。透過PNG・GIF・APNG・WebP・SVG に対応し、256色着色・縁付け・点滅・2本指伸縮が可能。</p>
       </div>
       <div class="feature">
-        <h3>カット・結合・効果・音声</h3>
-        <p>区間カット、クリップ追加・削除、PinP、フェード・ディゾルブ・ワイプ、集中線・スピード線、ズーム、美肌、人物背景、ナレーション録音・音声クリア。</p>
+        <span class="feature-tag">映像編集</span>
+        <h3>カット・結合・PinP・演出効果</h3>
+        <p>区間カット、複数動画の途中挿入・並べ替え、スロー／クイック、PinP（縁色・個別音量）、フェード・ディゾルブ・ワイプ・集中線・スピード線を搭載。</p>
+      </div>
+      <div class="feature">
+        <span class="feature-tag gold">音声・書き出し</span>
+        <h3>音声編集・軽量書き出し・保存</h3>
+        <p>全体／区間ミュート、BGM追加、ナレーション録音、音声クリアに対応。目標サイズ指定（HEVC / H.264）での軽量書き出しや .allinco プロジェクト保存も可能。</p>
       </div>
     </div>
 
