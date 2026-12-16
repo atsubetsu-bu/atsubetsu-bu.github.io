@@ -82,8 +82,60 @@
     .links {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 10px;
       margin-top: 6px;
+    }
+    .app-store-badge {
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none;
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+    .app-store-badge:hover {
+      transform: translateY(-2px);
+      opacity: 0.92;
+    }
+    .app-store-badge img {
+      height: 42px;
+      width: auto;
+      display: block;
+    }
+    .card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 6px;
+    }
+    .card-actions .links {
+      margin-top: 0;
+    }
+    .qr-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px 6px 6px;
+    }
+    .qr-frame {
+      background: #ffffff;
+      border-radius: 6px;
+      padding: 3px;
+      flex-shrink: 0;
+    }
+    .qr-frame img {
+      width: 64px;
+      height: 64px;
+      display: block;
+    }
+    .qr-label {
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--muted);
     }
     a.btn {
       display: inline-block;
@@ -120,9 +172,22 @@
     <section class="card">
       <img class="logo" src="./allinco/logo.png" alt="AllinCo">
       <p>完全端末内処理で安心な iPhone / iPad 対応オールインワン動画編集アプリ。顔・物体追従モザイク、オフライン日本語文字起こし、テロップ・吹き出し・スタンプ、フェード・ディゾルブ・ワイプなどを搭載しています。</p>
-      <div class="links">
-        <a class="btn" href="./allinco/index.html">サポートページ / Support</a>
-        <a class="btn secondary" href="./allinco/privacy.html">プライバシーポリシー / Privacy Policy</a>
+      <div class="card-actions">
+        <div class="links">
+          <!-- App Store 公開ページへの公式ダウンロードバッジ -->
+          <a class="app-store-badge" href="https://apple.co/4ki83Yf" target="_blank" rel="noopener noreferrer" aria-label="App StoreからAllinCoをダウンロード">
+            <img src="./allinco/app-store-badge-ja.svg" alt="App Storeからダウンロード">
+          </a>
+          <a class="btn" href="./allinco/index.html">サポートページ / Support</a>
+          <a class="btn secondary" href="./allinco/privacy.html">プライバシーポリシー / Privacy Policy</a>
+        </div>
+        <!-- PC 閲覧者向け QR コード -->
+        <div class="qr-box">
+          <div class="qr-frame">
+            <img src="./allinco/app-store-qr.png" alt="AllinCo App Store ダウンロード用QRコード">
+          </div>
+          <span class="qr-label">カメラで読み取って<br>ダウンロード</span>
+        </div>
       </div>
     </section>
 
