@@ -5879,16 +5879,20 @@ function sharkPhase(t       ){
  return 1.57*t+.51*Math.sin(.33*t)+.11*Math.sin(.79*t)
 }
 
-// The shader follows this same circular arc along the body, so that the
-// caudal fin trails the head through a turn instead of swinging into the wall.
+// The shader follows a circular arc along the body during turns and straightens
+// when curvature approaches zero, so stadium tracks keep the tail clear of walls.
 class WhaleShark{
  x=0;y=0;z=0;yaw=0;pitch=0
  scale=whaleSharkScale;phase=0;effort=0;curvature=0
                   index
-         angle=pi/2
+         arc=0
+         progress=.25
          time=0
          radius=1
+         straight=0
+         alongX=true
          cx=0
+         cz=0
          level=0
          rise=0
          minY=-10
@@ -5897,68 +5901,145 @@ class WhaleShark{
          paceFactor=1
  constructor(index=0){
   this.index=index
-  this.angle=(pi/2+index*2.39996)%(2*pi)
+  this.progress=(.25+index*.618034)%1
   this.time=index*9.7
   this.phase=sharkPhase(this.time)
  }
+         perimeter(){
+  return 2*pi*this.radius+4*this.straight
+ }
+         trackPoint(s       ,cx=this.cx,cz=this.cz,radius=this.radius,straight=this.straight,alongX=this.alongX){
+  const total=2*pi*radius+4*straight
+  const d=((s%total)+total)%total
+  const halfTurn=pi*radius,line=2*straight
+  let u=0,v=0,heading=0,turning=true
+  if(d<halfTurn){
+   const a=-pi/2+d/radius
+   u=straight+radius*Math.cos(a);v=radius*Math.sin(a);heading=a+pi/2
+  }else if(d<halfTurn+line){
+   u=straight-(d-halfTurn);v=radius;heading=pi;turning=false
+  }else if(d<2*halfTurn+line){
+   const a=pi/2+(d-halfTurn-line)/radius
+   u=-straight+radius*Math.cos(a);v=radius*Math.sin(a);heading=a+pi/2
+  }else{
+   u=-straight+(d-2*halfTurn-line);v=-radius;heading=0;turning=false
+  }
+  if(alongX)return {x:cx+u,z:cz+v,yaw:heading,turning}
+  return {x:cx-v,z:cz+u,yaw:heading+pi/2,turning}
+ }
  setHabitat(h        ,previous                      =[]){
   const tank=h.tank??standardTank
+  const isBox=!tank.radius
+  const alongX=!isBox||tank.halfX>=tank.halfZ
+  const longHalf=alongX?tank.halfX:tank.halfZ
+  const shortHalf=alongX?tank.halfZ:tank.halfX
   const half=Math.min(tank.halfX,tank.halfZ)
   const target=Math.min(whaleSharkScale,half/19)
+  const margin=8*target
+  const maxTurnCap=shortHalf>34?shortHalf*.82:shortHalf*.63
   let best=-Infinity
-  const radiusScales=previous.length?[1,.88,.76]:[1]
-  // Compare full circuits, reserving room on both sides for the fins. Offset
-  // the route around tall hardscape rather than pinning the shark to the surface.
-  for(const shift of [0,.21,-.21,.32,-.32]){
-   const cx=shift*half,maxRadius=Math.min(half-Math.abs(cx)-8*target,half*.63)
+
+
+  const candidates            =[]
+  if(isBox&&longHalf>shortHalf+2){
+   const baseR=Math.min(shortHalf-margin,maxTurnCap)
+   const radiusScales=previous.length?[1,.84,.68]:[1]
+   const straightScales=previous.length?[1,.75,.45]:[1]
    for(const rScale of radiusScales){
-    const radius=maxRadius*rScale
+    const radius=baseR*rScale
     if(radius<11*target)continue
-    let floor=-tank.halfY
-    for(let i=0;i<96;i++)for(const offset of [-7,0,7]){
-     const a=i*pi/48,r=radius+offset*target
-     floor=Math.max(floor,h.bottom(cx+r*Math.cos(a),r*Math.sin(a)))
+    const maxStraight=Math.max(0,longHalf-radius-margin)
+    const maxShiftV=Math.max(0,shortHalf-radius-margin)
+    const vFractions=previous.length&&maxShiftV>2?[0,.65,-.65]:[0]
+    for(const sScale of straightScales){
+     const straight=maxStraight*sScale
+     const maxShiftU=Math.max(0,longHalf-radius-straight-margin)
+     const uFractions=previous.length&&maxShiftU>2?[0,.75,-.75]:[0]
+     for(const uf of uFractions)for(const vf of vFractions){
+      const cu=uf*maxShiftU,cv=vf*maxShiftV
+      const cx=alongX?cu:-cv,cz=alongX?cv:cu
+      candidates.push({cx,cz,radius,straight,shiftPenalty:(Math.abs(uf)+Math.abs(vf))*.6,sizePenalty:(1-rScale)*1.8+(1-sScale)*1.2})
+     }
+    }
+   }
+  }else{
+   const radiusScales=previous.length?[1,.86,.72]:[1]
+   const shifts=[0,.21,-.21,.32,-.32]
+   for(const shift of shifts){
+    const cx=shift*half
+    const maxRadius=Math.min(half-Math.abs(cx)-margin,maxTurnCap)
+    for(const rScale of radiusScales){
+     const radius=maxRadius*rScale
+     if(radius<11*target)continue
+     const maxShiftZ=isBox?Math.max(0,half-radius-margin):0
+     const zFractions=previous.length&&maxShiftZ>3?[0,.6,-.6]:[0]
+     for(const zf of zFractions){
+      candidates.push({cx,cz:zf*maxShiftZ,radius,straight:0,shiftPenalty:Math.abs(shift)*2+Math.abs(zf)*.6,sizePenalty:(1-rScale)*2.2})
+     }
+    }
+   }
+  }
+
+  for(const c of candidates){
+   const total=2*pi*c.radius+4*c.straight
+   let floor=-tank.halfY
+   const samples=c.straight>0?128:96
+   for(let i=0;i<samples;i++){
+    const pt=this.trackPoint(i*total/samples,c.cx,c.cz,c.radius,c.straight,alongX)
+    const nx=-Math.sin(pt.yaw),nz=Math.cos(pt.yaw)
+    for(const offset of [-7,0,7]){
+     floor=Math.max(floor,h.bottom(pt.x+offset*target*nx,pt.z+offset*target*nz))
     }
     for(const {a,b,radius:width} of h.solids){
-     const r=Math.hypot(a[0]-cx,a[2]),reach=width+Math.hypot(b[0]-a[0],b[2]-a[2])
-     if(Math.abs(r-radius)<reach+7*target)floor=Math.max(floor,Math.max(a[1],b[1])+width)
+     const dx=b[0]-a[0],dz=b[2]-a[2]
+     const t=clamp(((pt.x-a[0])*dx+(pt.z-a[2])*dz)/(dx*dx+dz*dz||1),0,1)
+     const dist=Math.hypot(pt.x-a[0]-dx*t,pt.z-a[2]-dz*t)
+     if(dist<width+7*target)floor=Math.max(floor,Math.max(a[1],b[1])+width)
     }
-    // Only reduce the displayed size if the dorsal and caudal fins cannot
-    // both clear the obstacles and waterline on a full circuit.
-    const scale=Math.min(target,(tank.halfY-floor-.3)/9.3)
-    const high=tank.halfY-5.1*scale
-    const low=Math.max(floor+4.2*scale,-tank.halfY*.13)
-    const rise=Math.min(4.6,Math.max(.1,(high-low)/2))
-    const bandSlack=Math.max(0,high-low-2*rise)
-    const level=previous.length?
-     low+rise+bandSlack*((this.index*.618034)%1):
-     high-rise-bandSlack*.48
-    let peerBonus=0
-    if(previous.length){
-     let minOrbitGap=Infinity
-     for(const other of previous){
-      const gap=Math.abs(cx-other.cx)+Math.abs(radius-other.radius)+Math.abs(level-other.level)*1.6
-      if(gap<minOrbitGap)minOrbitGap=gap
-     }
-     peerBonus=Math.min(8,minOrbitGap)*.55
-    }
-    const score=Math.min(high-low,9.2)-Math.abs(shift)*2-20*(target-scale)-(1-rScale)*2.2+peerBonus
-    if(score<=best)continue
-    best=score
-    this.scale=scale
-    this.cx=cx
-    this.radius=radius
-    this.curvature=this.scale/radius
-    this.rise=rise
-    this.level=level
-    this.minY=low
-    this.maxY=high
-    this.avoidY=0
-    if(!previous.length&&score>=9.2)break
    }
-   if(!previous.length&&best>=9.2)break
+   // Only reduce the displayed size if the dorsal and caudal fins cannot
+   // both clear the obstacles and waterline on a full circuit.
+   const scale=Math.min(target,(tank.halfY-floor-.3)/9.3)
+   const high=tank.halfY-5.1*scale
+   const fullDepth=previous.length>0||tank.halfY>24
+   const low=fullDepth?floor+4.2*scale:Math.max(floor+4.2*scale,-tank.halfY*.13)
+   const maxRise=fullDepth?Math.max(4.6,tank.halfY*.2):4.6
+   const rise=Math.min(maxRise,Math.max(.1,(high-low)/2))
+   const bandSlack=Math.max(0,high-low-2*rise)
+   const level=previous.length?
+    low+rise+bandSlack*((this.index*.618034)%1):
+    high-rise-bandSlack*.48
+   let peerBonus=0
+   if(previous.length){
+    let minOrbitGap=Infinity
+    for(const other of previous){
+     const gap=Math.hypot(c.cx-other.cx,c.cz-other.cz)+Math.abs(c.radius-other.radius)+
+      Math.abs(c.straight-other.straight)*.7+Math.abs(level-other.level)*1.6
+     if(gap<minOrbitGap)minOrbitGap=gap
+    }
+    peerBonus=Math.min(18,minOrbitGap)*.45
+   }
+   const score=Math.min(high-low,9.2)-c.shiftPenalty-20*(target-scale)-c.sizePenalty+peerBonus
+   if(score<=best)continue
+   best=score
+   this.scale=scale
+   this.cx=c.cx
+   this.cz=c.cz
+   this.radius=c.radius
+   this.straight=c.straight
+   this.alongX=alongX
+   this.rise=rise
+   this.level=level
+   this.minY=low
+   this.maxY=high
+   this.avoidY=0
+   if(!previous.length&&score>=9.2)break
   }
-  this.pose()
+  const total=this.perimeter()
+  this.arc=this.progress*total
+  const pt=this.trackPoint(this.arc)
+  this.curvature=pt.turning?this.scale/this.radius:0
+  this.pose(0)
  }
  tick(peers                      =[]){
   this.time+=dt
@@ -5981,16 +6062,21 @@ class WhaleShark{
   }
   this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
   this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.1*dt,1.1*dt)
-  this.angle=(this.angle+dt*this.speed()*this.paceFactor/this.radius)%(2*pi)
+  const total=this.perimeter()
+  this.arc=(this.arc+dt*this.speed()*this.paceFactor)%total
+  this.progress=this.arc/total
   this.phase=sharkPhase(this.time)
-  this.pose()
+  this.pose(dt)
  }
          speed(){return (2.26+.27*Math.cos(.33*this.time)+.09*Math.sin(2*this.phase-.76))*this.scale}
-         pose(){
-  const a=this.angle,t=this.time
-  this.x=this.cx+this.radius*Math.cos(a);this.z=this.radius*Math.sin(a)
+         pose(step       ){
+  const t=this.time
+  const pt=this.trackPoint(this.arc)
+  this.x=pt.x;this.z=pt.z;this.yaw=pt.yaw
+  const targetCurvature=pt.turning?this.scale/this.radius:0
+  if(step>0)this.curvature+=(targetCurvature-this.curvature)*Math.min(1,step*3.2)
+  else this.curvature=targetCurvature
   this.y=clamp(this.level+this.rise*Math.sin(t*.085)+this.avoidY,this.minY,this.maxY)
-  this.yaw=a+pi/2
   this.pitch=Math.atan2(.085*this.rise*Math.cos(t*.085),this.speed()*this.paceFactor)*.71
   this.effort=.83+.11*Math.cos(.33*t)-.19*Math.max(0,Math.sin(.39*t))**6
  }
