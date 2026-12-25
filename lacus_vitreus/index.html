@@ -69,7 +69,7 @@ body.fullscreen-mode header,body.fullscreen-mode #hud-bottom,body.fullscreen-mod
 <div id="notice" role="status" aria-live="polite" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="通知を閉じる">×</button></div>
 <button id="fullscreen-exit" type="button" hidden>✕ 全画面を終了</button>
 <aside><h2 id="swim-mode-heading">遊泳モード</h2>
-<select id="swim-mode" aria-labelledby="swim-mode-heading"><option value="0" selected>群泳</option><option value="1">単体遊泳</option><option value="2">その場観察</option><option value="3">経路再生</option></select>
+<select id="swim-mode" aria-labelledby="swim-mode-heading"><option value="0" selected>群泳</option><option value="1">単体遊泳</option><option value="2">その場観察</option><option value="3">経路再生</option><option value="4">デモ</option></select>
 <div id="solo-controls" hidden>
 <label for="solo-species">魚種</label><select id="solo-species"></select>
 </div>
@@ -289,6 +289,8 @@ class CameraController {
  panZ=0
  mode                      ='idle'
 
+         minZoom       =cameraZoomLimits[0]
+         maxZoom       =cameraZoomLimits[1]
                   pointers=new Map                      ()
          tapCandidate                  =null
          pinchActive=false
@@ -306,10 +308,16 @@ class CameraController {
   this.panZ=0
  }
 
+ setZoomLimits(min       ,max       ){
+  this.minZoom=min
+  this.maxZoom=max
+  this.zoom=clamp(this.zoom,this.minZoom,this.maxZoom)
+ }
+
  resetView(az       ,el       ,zoom=1){
   this.az=az
   this.el=clamp(el,-cameraElevationLimit,cameraElevationLimit)
-  this.zoom=clamp(zoom,cameraZoomLimits[0],cameraZoomLimits[1])
+  this.zoom=clamp(zoom,this.minZoom,this.maxZoom)
   this.resetPan()
  }
 
@@ -326,12 +334,12 @@ class CameraController {
 
  zoomByWheel(deltaY       ,ctrlKey=false){
   const scale=ctrlKey?.005:.001
-  this.zoom=clamp(this.zoom*Math.exp(scale*deltaY),cameraZoomLimits[0],cameraZoomLimits[1])
+  this.zoom=clamp(this.zoom*Math.exp(scale*deltaY),this.minZoom,this.maxZoom)
  }
 
  zoomByRatio(ratio       ){
   if(!Number.isFinite(ratio)||ratio<=0)return
-  this.zoom=clamp(this.zoom*ratio,cameraZoomLimits[0],cameraZoomLimits[1])
+  this.zoom=clamp(this.zoom*ratio,this.minZoom,this.maxZoom)
  }
 
  panBy(dxPx       ,dyPx       ,cameraDistance       ,viewportHeight       ,bounds          ){
@@ -1129,6 +1137,7 @@ const separationRange = 4.9
 
 class SchoolFish extends Swim {
  scale = 1
+ curvature = 0
  get effort(){return this.power}
           sizeFactor
           speedFactor
@@ -1164,15 +1173,21 @@ class School {
          seed
                   sizeRandom
                   solidMargin
+                  maxTurnRate
+                  minTurnRadius
+                  lookAhead
          worldScale=1
          untilSteer = 0
 
          habitat
 
- constructor(habitat        , count = initialCount, options                                                          ={}) {
+ constructor(habitat        , count = initialCount, options                                                                                                                      ={}) {
   this.seed=options.seed??850831
   this.sizeRandom=options.sizeRandom
   this.solidMargin=options.solidMargin??1.15
+  this.maxTurnRate=options.maxTurnRate??turnRate
+  this.minTurnRadius=options.minTurnRadius??0
+  this.lookAhead=options.lookAhead??.86
   this.habitat = habitat
   this.setCount(count)
  }
@@ -1259,8 +1274,14 @@ class School {
    const previous = fish.speed
    const desired = fish.blocked?0:settings.speed * fish.speedFactor * fish.speedFactorTarget * this.worldScale
    fish.speed += clamp(desired - previous, -13 * dt * this.worldScale, 7 * dt * this.worldScale)
-   const turn = clamp(wrap(fish.goalYaw - fish.yaw) * 4, -turnRate, turnRate)
+   const horizontalSpeed = fish.speed * Math.cos(fish.pitch)
+   const effectiveTurnRate = this.minTurnRadius > 0
+    ? Math.min(this.maxTurnRate, fish.blocked ? Math.min(this.maxTurnRate, 1.1) : horizontalSpeed / Math.max(.25, this.minTurnRadius * this.worldScale * fish.sizeFactor))
+    : this.maxTurnRate
+   const turn = clamp(wrap(fish.goalYaw - fish.yaw) * 4, -effectiveTurnRate, effectiveTurnRate)
    fish.yaw += turn * dt
+   const targetCurvature = clamp(turn / Math.max(1.2, fish.speed / this.worldScale), -1.1, 1.1)
+   fish.curvature += (targetCurvature - fish.curvature) * Math.min(1, dt * 8)
    fish.pitch += clamp((fish.goalPitch - fish.pitch) * 4, -pitchRate, pitchRate) * dt
    const distance = fish.speed * dt
    const horizontal = Math.cos(fish.pitch) * distance
@@ -1424,22 +1445,23 @@ class School {
   let z = hz*.94 + hx*turn + sz + az*alignment + cz*cohesion - fish.z*.024*centering
 
   const body = 2.3 * fish.sizeFactor * size
-  const look = body + fish.speed*.86
+  const look = body + fish.speed * this.lookAhead
+  const wallBand = 3.4 + this.minTurnRadius * this.worldScale * .85
   const tank=this.habitat.tank??standardTank
-  let wallX=wallPressure(fish.x,hx,tank.halfX-body,look)
-  let wallZ=wallPressure(fish.z,hz,tank.halfZ-body,look)
+  let wallX=wallPressure(fish.x,hx,tank.halfX-body,look,wallBand)
+  let wallZ=wallPressure(fish.z,hz,tank.halfZ-body,look,wallBand)
   if(tank.radius){
    const aheadX=fish.x+hx*look,aheadZ=fish.z+hz*look
    const ahead=Math.hypot(aheadX,aheadZ),now=Math.hypot(fish.x,fish.z)
-   const pressure=clamp(1-(tank.radius-body-Math.max(now,ahead))/3.4,0,1.7)
+   const pressure=clamp(1-(tank.radius-body-Math.max(now,ahead))/wallBand,0,1.7)
    const inwardLength=(ahead>=now?ahead:now)||1
    wallX=-(ahead>=now?aheadX:fish.x)*pressure/inwardLength
    wallZ=-(ahead>=now?aheadZ:fish.z)*pressure/inwardLength
   }
-  const ceiling = wallPressure(Math.max(0,fish.y), hy, tank.halfY-body, look)
+  const ceiling = wallPressure(Math.max(0,fish.y), hy, tank.halfY-body, look, wallBand)
   const nowAbove = fish.y - this.habitat.bottom(fish.x,fish.z) - body
   const aheadAbove = fish.y + hy*look - this.habitat.bottom(fish.x+hx*look,fish.z+hz*look) - body
-  const floor = clamp(1 - Math.min(nowAbove,aheadAbove) / 3.4,0,1.7)
+  const floor = clamp(1 - Math.min(nowAbove,aheadAbove) / wallBand,0,1.7)
   x += wallX*4; y += (ceiling+floor)*4.6; z += wallZ*4
   let brake = Math.max(Math.abs(wallX), -ceiling, floor, Math.abs(wallZ))
 
@@ -1499,16 +1521,17 @@ class School {
   fish.goalYaw = Math.hypot(x,z) > .015 ? Math.atan2(z,x) : fish.yaw
   fish.goalPitch = clamp(Math.atan2(y, Math.hypot(x,z)), -.98, .98)
   const cruise = 1 + rhythm*.19 + .10*Math.sin(time*1.02 + wanderPhase*3)
-  fish.speedFactorTarget = cruise * (1 - .69*clamp(brake,0,1)) /
+  const brakeStrength = this.minTurnRadius > 0 ? .5 : .69
+  fish.speedFactorTarget = cruise * (1 - brakeStrength*clamp(brake,0,1)) /
    (1 + .38*Math.hypot(sx,sy,sz)*Math.max(0, -(sx*hx+sy*hy+sz*hz)))
  }
 }
 
-function wallPressure(position        , heading        , limit        , look        ) {
+function wallPressure(position        , heading        , limit        , look        , band = 3.4) {
  const side = Math.sign(position)
  const distance = limit - Math.abs(position)
  const approach = Math.max(0, heading*side)
- return -side * clamp(1 - (distance - approach*look) / 3.4, 0, 1.7)
+ return -side * clamp(1 - (distance - approach*look) / band, 0, 1.7)
 }
 
 
@@ -3918,7 +3941,14 @@ class CardinalSchool {
  constructor(habitat        ,random           ){
   this.habitat=habitat
   // Independent seeds prevent the two species spawning at identical positions.
-  this.school=new School(habitat,0,{seed:372941,sizeRandom:random,solidMargin:2.5})
+  this.school=new School(habitat,0,{
+   seed:372941,
+   sizeRandom:random,
+   solidMargin:2.5,
+   maxTurnRate:1.45,
+   minTurnRadius:2.8,
+   lookAhead:1.35,
+  })
  }
 
  get fish(){return this.school.fish}
@@ -7578,6 +7608,420 @@ class SpeciesList {
 
 
 
+
+const demoPhaseDuration=60
+const demoObserveSpeciesDuration=15
+const demoManualCooldown=5
+
+const demoPhaseLabels                         ={
+ overview:'水槽全景',
+ roam:'水槽内遊泳',
+ orbit:'外周周回',
+ observe:'魚種観察',
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const roamMaxYawRate=.16
+const roamMaxPitchRate=.07
+const roamMaxElevation=.26
+
+function randomUnit(rng           ){
+ return rng()*2-1
+}
+
+function wrapAngle(angle       ){
+ let a=(angle+pi)%(2*pi)
+ if(a<0)a+=2*pi
+ return a-pi
+}
+
+function clampToTank(pos     ,tank           ,bottom                            )     {
+ const wallMargin=Math.min(6,Math.min(tank.halfX,tank.halfZ)*.22)
+ const topMargin=Math.min(4.5,tank.halfY*.22)
+ const floorMargin=4.5
+ let [x,y,z]=pos
+ if(tank.radius){
+  const maxR=Math.max(1,tank.radius-wallMargin)
+  const r=Math.hypot(x,z)
+  if(r>maxR&&r>1e-6){
+   const s=maxR/r
+   x*=s
+   z*=s
+  }
+ }else{
+  const maxX=Math.max(1,tank.halfX-wallMargin)
+  const maxZ=Math.max(1,tank.halfZ-wallMargin)
+  x=clamp(x,-maxX,maxX)
+  z=clamp(z,-maxZ,maxZ)
+ }
+ const maxY=Math.max(0,tank.halfY-topMargin)
+ const minY=Math.min(maxY-1,bottom(x,z)+floorMargin)
+ y=clamp(y,minY,maxY)
+ return [x,y,z]
+}
+
+function sampleTankPoint(tank           ,bottom                            ,rng           )     {
+ const wallMargin=Math.min(6,Math.min(tank.halfX,tank.halfZ)*.22)
+ const topMargin=Math.min(4.5,tank.halfY*.22)
+ const floorMargin=4.5
+ let x=0,z=0
+ if(tank.radius){
+  const maxR=Math.max(1,tank.radius-wallMargin)
+  const angle=rng()*2*pi
+  const radius=maxR*Math.sqrt(rng())
+  x=Math.cos(angle)*radius
+  z=Math.sin(angle)*radius
+ }else{
+  const maxX=Math.max(1,tank.halfX-wallMargin)
+  const maxZ=Math.max(1,tank.halfZ-wallMargin)
+  x=randomUnit(rng)*maxX
+  z=randomUnit(rng)*maxZ
+ }
+ const maxY=Math.max(0,tank.halfY-topMargin)
+ const minY=Math.min(maxY-1,bottom(x,z)+floorMargin)
+ const y=minY+(maxY-minY)*rng()
+ return [x,y,z]
+}
+
+function pickWaypoint(from     ,tank           ,bottom                            ,rng           )     {
+ const minStep=Math.min(14,Math.min(tank.halfX,tank.halfZ)*.5)
+ let best=sampleTankPoint(tank,bottom,rng)
+ let bestDist=Math.hypot(best[0]-from[0],best[1]-from[1],best[2]-from[2])
+ for(let i=0;i<6&&bestDist<minStep;i++){
+  const candidate=sampleTankPoint(tank,bottom,rng)
+  const dist=Math.hypot(candidate[0]-from[0],candidate[1]-from[1],candidate[2]-from[2])
+  if(dist>bestDist){best=candidate;bestDist=dist}
+ }
+ return best
+}
+
+class DemoController {
+ phase          ='overview'
+ phaseElapsed=0
+ speciesElapsed=0
+ observeSpecies                 =null
+ manualPauseRemaining=0
+
+                  rng
+                  visited=new Set             ()
+         roamReady=false
+         roamPos     =[0,0,0]
+         roamVel     =[0,0,0]
+         roamTarget     =[0,0,0]
+         roamLook     =[0,0,0]
+         roamTargetTimer=0
+         roamAz=0
+         roamEl=0
+         roamDist=10
+
+ constructor(rng           =Math.random){
+  this.rng=rng
+ }
+
+ get isManualPaused(){
+  return this.manualPauseRemaining>0
+ }
+
+ reset(ctx             ){
+  this.phase='overview'
+  this.phaseElapsed=0
+  this.speciesElapsed=0
+  this.observeSpecies=null
+  this.manualPauseRemaining=0
+  this.visited.clear()
+  this.roamReady=false
+  if(ctx)this.initRoam(ctx)
+ }
+
+ notifyManualInput(){
+  this.manualPauseRemaining=demoManualCooldown
+ }
+
+ clearManualPause(){
+  this.manualPauseRemaining=0
+ }
+
+ resetRoam(ctx            ){
+  this.roamReady=false
+  if(this.phase==='roam')this.initRoam(ctx)
+ }
+
+ jumpToObserve(kind            ){
+  this.phase='observe'
+  this.phaseElapsed=0
+  this.speciesElapsed=0
+  this.visited.clear()
+  this.observeSpecies=kind
+  this.manualPauseRemaining=0
+ }
+
+ jumpToOverview(){
+  this.phase='overview'
+  this.phaseElapsed=0
+  this.speciesElapsed=0
+  this.observeSpecies=null
+  this.visited.clear()
+  this.manualPauseRemaining=0
+ }
+
+ tick(delta       ,ctx            ,pointerActive=false)                                              {
+  let dt=Math.max(0,delta)
+  if(pointerActive&&this.manualPauseRemaining>0){
+   this.manualPauseRemaining=demoManualCooldown
+   return {phaseChanged:false,speciesChanged:false}
+  }
+  if(this.manualPauseRemaining>0){
+   if(dt<=this.manualPauseRemaining){
+    this.manualPauseRemaining-=dt
+    return {phaseChanged:false,speciesChanged:false}
+   }
+   dt-=this.manualPauseRemaining
+   this.manualPauseRemaining=0
+  }
+
+  let phaseChanged=false
+  let speciesChanged=false
+
+  if(this.phase==='overview'){
+   this.phaseElapsed+=dt
+   if(this.phaseElapsed>=demoPhaseDuration){
+    this.enterPhase('roam',ctx)
+    phaseChanged=true
+   }
+  }else if(this.phase==='roam'){
+   if(!this.roamReady)this.initRoam(ctx)
+   this.stepRoam(dt,ctx)
+   this.phaseElapsed+=dt
+   if(this.phaseElapsed>=demoPhaseDuration){
+    this.enterPhase('orbit',ctx)
+    phaseChanged=true
+   }
+  }else if(this.phase==='orbit'){
+   this.phaseElapsed+=dt
+   if(this.phaseElapsed>=demoPhaseDuration){
+    if(ctx.activeSpecies.length>0){
+     this.enterPhase('observe',ctx)
+     speciesChanged=this.observeSpecies!==null
+    }else{
+     this.enterPhase('overview',ctx)
+    }
+    phaseChanged=true
+   }
+  }else{
+   // Observe phase: cycle through all active species, 15s each.
+   if(!ctx.activeSpecies.length){
+    this.enterPhase('overview',ctx)
+    phaseChanged=true
+    speciesChanged=true
+   }else if(!this.observeSpecies||!ctx.activeSpecies.includes(this.observeSpecies)){
+    const next=this.nextUnvisitedSpecies(ctx.activeSpecies)
+    if(next){
+     this.observeSpecies=next
+     this.speciesElapsed=0
+     speciesChanged=true
+    }else{
+     this.enterPhase('overview',ctx)
+     phaseChanged=true
+     speciesChanged=true
+    }
+   }else{
+    this.speciesElapsed+=dt
+    if(this.speciesElapsed>=demoObserveSpeciesDuration){
+     this.visited.add(this.observeSpecies)
+     const next=this.nextUnvisitedSpecies(ctx.activeSpecies)
+     if(next){
+      this.observeSpecies=next
+      this.speciesElapsed=0
+      speciesChanged=true
+     }else{
+      this.enterPhase('overview',ctx)
+      phaseChanged=true
+      speciesChanged=true
+     }
+    }
+   }
+  }
+
+  return {phaseChanged,speciesChanged}
+ }
+
+ currentPose(ctx            )         {
+  if(this.phase==='overview'){
+   return {
+    phase:'overview',
+    az:0,
+    el:ctx.schoolElevation,
+    center:null,
+    distance:null,
+    observeSpecies:null,
+   }
+  }
+  if(this.phase==='roam'){
+   if(!this.roamReady)this.initRoam(ctx)
+   return {
+    phase:'roam',
+    az:this.roamAz,
+    el:this.roamEl,
+    center:[this.roamLook[0],this.roamLook[1],this.roamLook[2]],
+    distance:this.roamDist,
+    observeSpecies:null,
+   }
+  }
+  if(this.phase==='orbit'){
+   const progress=clamp(this.phaseElapsed/demoPhaseDuration,0,1)
+   const az=progress*2*pi
+   return {
+    phase:'orbit',
+    az,
+    el:ctx.schoolElevation,
+    center:null,
+    distance:null,
+    observeSpecies:null,
+   }
+  }
+  return {
+   phase:'observe',
+   az:0,
+   el:ctx.schoolElevation,
+   center:null,
+   distance:null,
+   observeSpecies:this.observeSpecies,
+  }
+ }
+
+ get roamPosition()                                {
+  return this.roamPos
+ }
+
+         enterPhase(next          ,ctx            ){
+  this.phase=next
+  this.phaseElapsed=0
+  this.speciesElapsed=0
+  if(next==='roam'){
+   this.observeSpecies=null
+   this.initRoam(ctx)
+  }else if(next==='observe'){
+   this.visited.clear()
+   this.observeSpecies=ctx.activeSpecies[0]??null
+  }else{
+   this.observeSpecies=null
+  }
+ }
+
+         nextUnvisitedSpecies(active                       )                 {
+  for(const kind of active){
+   if(!this.visited.has(kind))return kind
+  }
+  return null
+ }
+
+         initRoam(ctx            ){
+  this.roamPos=sampleTankPoint(ctx.tank,ctx.bottom,this.rng)
+  this.roamTarget=pickWaypoint(this.roamPos,ctx.tank,ctx.bottom,this.rng)
+  const dx=this.roamTarget[0]-this.roamPos[0]
+  const dy=this.roamTarget[1]-this.roamPos[1]
+  const dz=this.roamTarget[2]-this.roamPos[2]
+  const len=Math.hypot(dx,dy,dz)||1
+  const speed=this.roamSpeed(ctx.tank)
+  this.roamVel=[dx/len*speed,dy/len*speed,dz/len*speed]
+  this.roamDist=clamp(Math.min(ctx.tank.halfX,ctx.tank.halfZ)*.4,10,18)
+  const [targetAz,targetEl]=this.desiredRoamAngles(ctx.tank)
+  this.roamAz=targetAz
+  this.roamEl=targetEl
+  this.roamTargetTimer=0
+  this.roamReady=true
+  this.syncRoamCenter()
+ }
+
+         roamSpeed(tank           ){
+  return clamp(Math.min(tank.halfX,tank.halfZ)*.065,1.8,3.6)
+ }
+
+         desiredRoamAngles(tank           )                {
+  const lookAhead=clamp(Math.min(tank.halfX,tank.halfZ)*.45,12,24)
+  const speed=Math.hypot(this.roamVel[0],this.roamVel[1],this.roamVel[2])
+  const dirX=speed>1e-4?this.roamVel[0]/speed:0
+  const dirY=speed>1e-4?this.roamVel[1]/speed:0
+  const dirZ=speed>1e-4?this.roamVel[2]/speed:-1
+  // Blend forward travel direction with tank center so the gaze glides across the aquascape.
+  const lookX=(this.roamPos[0]+dirX*lookAhead)*.55
+  const lookY=(this.roamPos[1]+dirY*lookAhead*.35)*.6
+  const lookZ=(this.roamPos[2]+dirZ*lookAhead)*.55
+  const dx=this.roamPos[0]-lookX
+  const dy=this.roamPos[1]-lookY
+  const dz=this.roamPos[2]-lookZ
+  const dist=Math.hypot(dx,dy,dz)
+  if(dist<1e-3)return [this.roamAz,this.roamEl]
+  return [Math.atan2(dx,dz),clamp(Math.asin(clamp(dy/dist,-1,1)),-roamMaxElevation,roamMaxElevation)]
+ }
+
+         stepRoam(dt       ,ctx            ){
+  if(dt<=0)return
+  this.roamTargetTimer+=dt
+  const toX=this.roamTarget[0]-this.roamPos[0]
+  const toY=this.roamTarget[1]-this.roamPos[1]
+  const toZ=this.roamTarget[2]-this.roamPos[2]
+  const dist=Math.hypot(toX,toY,toZ)
+  if(dist<6||this.roamTargetTimer>16){
+   this.roamTarget=pickWaypoint(this.roamPos,ctx.tank,ctx.bottom,this.rng)
+   this.roamTargetTimer=0
+  }
+  const dx=this.roamTarget[0]-this.roamPos[0]
+  const dy=this.roamTarget[1]-this.roamPos[1]
+  const dz=this.roamTarget[2]-this.roamPos[2]
+  const len=Math.hypot(dx,dy,dz)||1
+  const speed=this.roamSpeed(ctx.tank)
+  const steer=1-Math.exp(-dt*.35)
+  this.roamVel[0]+=(dx/len*speed-this.roamVel[0])*steer
+  this.roamVel[1]+=(dy/len*speed-this.roamVel[1])*steer
+  this.roamVel[2]+=(dz/len*speed-this.roamVel[2])*steer
+  const nextPos     =[
+   this.roamPos[0]+this.roamVel[0]*dt,
+   this.roamPos[1]+this.roamVel[1]*dt,
+   this.roamPos[2]+this.roamVel[2]*dt,
+  ]
+  this.roamPos=clampToTank(nextPos,ctx.tank,ctx.bottom)
+  const [targetAz,targetEl]=this.desiredRoamAngles(ctx.tank)
+  const gazeLerp=1-Math.exp(-dt*.45)
+  const azStep=clamp(wrapAngle(targetAz-this.roamAz)*gazeLerp,-roamMaxYawRate*dt,roamMaxYawRate*dt)
+  const elStep=clamp((targetEl-this.roamEl)*gazeLerp,-roamMaxPitchRate*dt,roamMaxPitchRate*dt)
+  this.roamAz=wrapAngle(this.roamAz+azStep)
+  this.roamEl=clamp(this.roamEl+elStep,-roamMaxElevation,roamMaxElevation)
+  this.syncRoamCenter()
+ }
+
+         syncRoamCenter(){
+  const {outward}=cameraBasis(this.roamAz,this.roamEl)
+  this.roamLook=[
+   this.roamPos[0]-outward[0]*this.roamDist,
+   this.roamPos[1]-outward[1]*this.roamDist,
+   this.roamPos[2]-outward[2]*this.roamDist,
+  ]
+ }
+}
+
+
+
+
+
+
 const shaderProgramNames=['scene','smallFish','largeFish','softBody','combJelly','victoria','tima','gardenEel','whaleShark']
 
 
@@ -8762,6 +9206,10 @@ void main(){
    q.y+=.095*stroke*skin.y;
    q.z+=sign(p.z)*.09*skin.y*cos(.71*phase);
   }
+  float turnBend=(p.x>0.?.18:.26)*joint0.y;
+  float turnAngle=turnBend*p.x;
+  q.xz=rot(.5*turnAngle)*vec2(p.x,0.)+rot(turnAngle)*vec2(0.,q.z);
+  axis.xz=rot(turnAngle)*axis.xz;
   normal=orbit(model(axis));
   world=model(q*positionScale.w)+positionScale.xyz;
  }
@@ -10261,6 +10709,7 @@ function createShaderPrograms(gl         )                                      
 
 
 
+
 const get=(id       )=>document.getElementById(id)
 let canvas=document.querySelector('canvas')
 const ledOutputGain=5
@@ -10601,7 +11050,7 @@ async function run(gl                       ,decodedTextures                   ,
    splendidEel:{mesh:creatureGeometry(splendidModel,Math.max(8,preferences.counts.splendidEel),eelStride),opaque:splendidModel.opaqueCount,layer:40},
    axolotl:{mesh:creatureGeometry(axolotlModel,Math.max(4,preferences.counts.axolotl),axolotlStride,9),opaque:axolotlModel.opaqueCount,layer:30},
    mendako:{mesh:creatureGeometry(mendakoModel,Math.max(4,preferences.counts.mendako),mendakoStride),opaque:mendakoModel.opaqueCount,layer:28},
-   cardinal:{mesh:creatureGeometry(cardinalModel,Math.max(32,preferences.counts.cardinal),cardinalVertexStride),opaque:cardinalModel.opaqueCount,layer:26},
+   cardinal:{mesh:creatureGeometry(cardinalModel,Math.max(32,preferences.counts.cardinal),cardinalVertexStride,1),opaque:cardinalModel.opaqueCount,layer:26},
    arowana:{mesh:arowanaMesh,opaque:arowanaModel.opaqueCount,layer:11},
    sacabambaspis:{mesh:creatureGeometry(sacabambaspisModel,Math.max(8,preferences.counts.sacabambaspis),sacabambaspisVertexStride),
     opaque:sacabambaspisModel.opaqueCount,layer:13},
@@ -10855,10 +11304,12 @@ async function run(gl                       ,decodedTextures                   ,
   gl.drawArrays(gl.TRIANGLES,0,shadows.count)
   gl.depthMask(true)
  }
- let schooling=true,modeIndex=0
+ let schooling=true,demoMode=false,modeIndex=0
  const schoolElevation=.12
- const modeLabels=['群泳','単体遊泳','その場観察','経路再生']
+ const modeLabels=['群泳','単体遊泳','その場観察','経路再生','デモ']
  const cam=new CameraController(schoolElevation)
+ const demo=new DemoController()
+ const demoContext=()=>({tank,bottom:scene.habitat.bottom,activeSpecies:speciesList.active,schoolElevation})
  let wide=false,bottomView=false,paused=false,frames=0,fps=0,lastCameraDistance=80
  let observeView                 =null
  let soloDriftTime=0
@@ -10928,6 +11379,7 @@ async function run(gl                       ,decodedTextures                   ,
    bottom.setHabitat(next.habitat)
    features.setHabitat(next.habitat)
    scene=next
+   demo.resetRoam(demoContext())
    preferences.theme=theme
    preferences.seed=seed
    preferences.tank=nextTank
@@ -11026,6 +11478,7 @@ async function run(gl                       ,decodedTextures                   ,
  }
  function setObserveView(value                 ){
   observeView=value
+  cam.setZoomLimits(cameraZoomLimits[0],cameraZoomLimits[1])
   for(const [kind,row] of speciesRows)syncObserveButton(kind,row.view)
   if(value){
    setBottomView(false)
@@ -11042,6 +11495,21 @@ async function run(gl                       ,decodedTextures                   ,
   get('bottom-view').setAttribute('aria-pressed',String(value))
  }
  function home(){
+  if(demoMode){
+   demo.clearManualPause()
+   const pose=demo.currentPose(demoContext())
+   if(pose.phase==='observe'&&pose.observeSpecies&&preferences.counts[pose.observeSpecies]>0){
+    setObserveView(pose.observeSpecies)
+   }else{
+    setObserveView(null)
+    setBottomView(false)
+    cam.resetView(pose.az,pose.el,1)
+   }
+   wide=false
+   get('wide').textContent='水槽全体'
+   updateInfo()
+   return
+  }
   setObserveView(null)
   setBottomView(false)
   cam.resetView(0,schooling?schoolElevation:0,1)
@@ -11050,19 +11518,32 @@ async function run(gl                       ,decodedTextures                   ,
   updateInfo()
  }
  function start(i       ){
-  const wasSchooling=schooling
+  const wasSchooling=schooling,wasDemo=demoMode
   modeIndex=i
-  schooling=i===0
+  demoMode=i===4
+  schooling=i===0||demoMode
   soloDriftTime=0
-  if(!schooling)f.reset(i-1,route.selectedIndex)
-  if(wasSchooling!==schooling)home()
-  else if(!schooling)cam.resetPan()
+  if(demoMode){
+   setObserveView(null)
+   setBottomView(false)
+   demo.reset(demoContext())
+   cam.resetView(0,schoolElevation,1)
+   wide=false
+   get('wide').textContent='水槽全体'
+  }else if(!schooling){
+   f.reset(i-1,route.selectedIndex)
+  }
+  if(wasSchooling!==schooling||wasDemo!==demoMode){
+   if(!demoMode)home()
+  }else if(!schooling){
+   cam.resetPan()
+  }
   play(true)
   get('solo-controls').hidden=schooling
   get('routes').hidden=i!==3
   get('school-controls').hidden=!schooling
   get('wide').hidden=schooling
-  get('bottom-view').hidden=!schooling
+  get('bottom-view').hidden=!schooling||demoMode
   modeSelect.value=String(i)
   updateInfo()
  }
@@ -11200,7 +11681,20 @@ async function run(gl                       ,decodedTextures                   ,
   view.type='button'
   view.id=kind+'-view'
   view.className='species-view'
-  view.onclick=()=>{if(observeView===kind)home();else setObserveView(kind)}
+  view.onclick=()=>{
+   if(demoMode){
+    if(observeView===kind){
+     demo.jumpToOverview()
+     setObserveView(null)
+     cam.resetView(0,schoolElevation,1)
+    }else{
+     demo.jumpToObserve(kind)
+     setObserveView(kind)
+    }
+    return
+   }
+   if(observeView===kind)home();else setObserveView(kind)
+  }
   const stepper=document.createElement('div')
   stepper.className='species-stepper'
   const dec=document.createElement('button')
@@ -11523,6 +12017,7 @@ async function run(gl                       ,decodedTextures                   ,
    viewportHeight:innerHeight,
    panBounds:currentPanBounds(),
   })
+  if(demoMode&&cam.isDragging)demo.notifyManualInput()
   if(isFullscreen&&cam.isDragging&&fullscreenExit.classList.contains('visible'))hideFullscreenExit()
   syncCanvasCursor()
  }
@@ -11559,6 +12054,7 @@ async function run(gl                       ,decodedTextures                   ,
  }
  canvas.onwheel=e=>{
   e.preventDefault()
+  if(demoMode)demo.notifyManualInput()
   cam.zoomByWheel(e.deltaY,e.ctrlKey)
   if(isFullscreen&&fullscreenExit.classList.contains('visible'))hideFullscreenExit()
  }
@@ -11593,6 +12089,23 @@ async function run(gl                       ,decodedTextures                   ,
     steps++
    }
    if(acc>=dt)acc=0
+   if(demoMode){
+    const ctx=demoContext()
+    const wasManualPaused=demo.isManualPaused
+    const step=demo.tick(delta,ctx,cam.activeCount>0)
+    const pose=demo.currentPose(ctx)
+    if(!demo.isManualPaused){
+     if(pose.phase==='observe'){
+      if(step.speciesChanged||step.phaseChanged||wasManualPaused||observeView!==pose.observeSpecies){
+       setObserveView(pose.observeSpecies)
+      }
+     }else{
+      if(observeView!==null)setObserveView(null)
+      if(bottomView)setBottomView(false)
+      cam.resetView(pose.az,pose.el,1)
+     }
+    }
+   }
   }
   const targetAmbient=ambient.enabled?ambient.brightness/100:0
   ambientLevel+=clamp(targetAmbient-ambientLevel,-delta*4.5,delta*4.5)
@@ -11605,20 +12118,24 @@ async function run(gl                       ,decodedTextures                   ,
   const aspect=innerWidth/Math.max(1,innerHeight)
   const {halfX,halfY,halfZ,radius}=tank
   const az=cam.az,el=cam.el
-  const side=tank===standardTank?halfX:radius||Math.abs(Math.cos(az))*halfX+Math.abs(Math.sin(az))*halfZ
-  const rear=tank===standardTank?halfZ:radius||Math.abs(Math.sin(az))*halfX+Math.abs(Math.cos(az))*halfZ
+  const demoOrbit=demoMode&&demo.phase==='orbit'
+  const orbitExtent=radius||Math.hypot(halfX,halfZ)
+  const side=demoOrbit?orbitExtent:tank===standardTank?halfX:radius||Math.abs(Math.cos(az))*halfX+Math.abs(Math.sin(az))*halfZ
+  const rear=demoOrbit?orbitExtent:tank===standardTank?halfZ:radius||Math.abs(Math.sin(az))*halfX+Math.abs(Math.cos(az))*halfZ
   const tilt=tank===standardTank?0:el
   const vertical=Math.abs(Math.cos(tilt))*halfY+Math.abs(Math.sin(tilt))*rear
   const near=Math.abs(Math.cos(tilt))*rear+Math.abs(Math.sin(tilt))*halfY
-  const tankDistance=near+Math.max(2.7*vertical/.84,2.7*side/(aspect*(1-offset)*.88))
+  const fullTankDistance=near+Math.max(2.7*vertical/.84,2.7*side/(aspect*(1-offset)*.88))
+  const tankDistance=demoOrbit?Math.max(orbitExtent+12,fullTankDistance*.58):fullTankDistance
   const viewScale=schooling&&observeView?observationScale(observeView):1
   const observed=observeView?speciesCatalog[observeView]:null
   const soloSpec=speciesCatalog[soloSpecies]
   const soloDistance=soloSpecies==='tetra'
    ?(f.mode===1?9:15)*Math.max(1,1/(aspect*(1-offset)))
    :Math.max(soloSpec.length*(f.mode===1?2.1:2.9),soloSpec.length*(f.mode===1?2.4:3.2)/(aspect*(1-offset)))
+  const observeFit=2.7/(2*.2)
   const distance=schooling
-   ?(observed?viewScale*Math.max(observed.length*1.55,observed.length*1.77/(aspect*(1-offset))):bottomView?tankDistance*.57:tankDistance)
+   ?(observed?viewScale*Math.max(observed.length*observeFit,observed.length*observeFit/(aspect*(1-offset))):bottomView?tankDistance*.57:tankDistance)
    :wide?Math.max(60,90/(aspect*(1-offset)))+16:soloDistance
   // Frame the trailing tentacles as well as the measured bell diameter.
   const focus=schooling?observeView:wide?null:soloSpecies
@@ -11626,8 +12143,11 @@ async function run(gl                       ,decodedTextures                   ,
   const jellyScale=schooling&&longJelly?features.animals[focus][0]?.scale??1:p.size/100
   const colony=schooling&&(focus==='spottedEel'||focus==='splendidEel')?features.animals[focus][0]:null
   const angelScale=schooling?features.animals.blueAngel[0]?.scale??blueAngelScale:blueAngelScale*p.size/100
-  const framing=focus==='blueAngel'?Math.max(distance,13.5*angelScale):colony?viewScale*Math.max(24,18/(aspect*(1-offset))):longJelly?Math.max(distance,(focus==='tima'?21.5:17.8)*jellyScale):distance
-  const drop=colony?-6*colony.scale:longJelly?(focus==='tima'?4.45:2.68)*jellyScale*Math.cos(el):0
+  const demoPose=demoMode&&demo.phase==='roam'?demo.currentPose(demoContext()):null
+  const observeSpread=schooling&&observeView?4:1
+  const rawFraming=focus==='blueAngel'?Math.max(distance,13.5*observeSpread*angelScale):colony?viewScale*Math.max(24*observeSpread,18*observeSpread/(aspect*(1-offset))):longJelly?Math.max(distance,(focus==='tima'?21.5:17.8)*observeSpread*jellyScale):distance
+  const framing=demoPose&&demoPose.distance!==null?demoPose.distance:rawFraming
+  const drop=demoPose?0:colony?-6*colony.scale:longJelly?(focus==='tima'?4.45:2.68)*jellyScale*Math.cos(el):0
   const cameraDistance=cam.zoom*framing*(schooling||wide?1:1-f.z*.017)
   lastCameraDistance=cameraDistance
   cam.clampPan(currentPanBounds())
@@ -11637,8 +12157,9 @@ async function run(gl                       ,decodedTextures                   ,
    [led.red/255,led.green/255,led.blue/255]
   const follow=schooling||wide?0:f.mode===1?1:.91
   const tracked=observeView?leadAnimal(observeView):null
-  const baseCx=tracked?tracked.x:f.x*follow,baseCy=tracked?tracked.y:bottomView?-halfY+4.6:f.y*follow
-  const baseCz=tracked?tracked.z:f.z*follow
+  const baseCx=demoPose?.center?demoPose.center[0]:tracked?tracked.x:f.x*follow
+  const baseCy=demoPose?.center?demoPose.center[1]:tracked?tracked.y:bottomView?-halfY+4.6:f.y*follow
+  const baseCz=demoPose?.center?demoPose.center[2]:tracked?tracked.z:f.z*follow
   const cx=baseCx+cam.panX,cy=baseCy+cam.panY-drop,cz=baseCz+cam.panZ
   const [depthX,depthY,depthZ]=cameraBasis(az,el).outward
   const depthProj=tankDepthProjection(schooling?tank:standardTank,cameraDistance,
@@ -11685,7 +12206,7 @@ async function run(gl                       ,decodedTextures                   ,
     clamp(f.power*(p.amp/defaultSwim.amp),0,1.8),
    frontBend:soloSpecies==='fireflySquid'?Math.tanh((f.yaw-f.history[14])*6):undefined,
    rearBend:soloSpecies==='fireflySquid'?Math.tanh((f.history[14]-f.history[49])*2.4):undefined,
-   curvature:soloSpecies==='oarfish'?1.74*Math.tanh((f.yaw-f.history[59])*1.55):undefined,
+   curvature:soloSpecies==='oarfish'?1.74*Math.tanh((f.yaw-f.history[59])*1.55):soloSpecies==='cardinal'?Math.tanh((f.yaw-f.history[35])*1.6):undefined,
    gillTime:f.time,
    jawOpen:soloSpecies==='arowana'?soloArowanaJaw(f.time):0,
   }:null
@@ -11883,7 +12404,8 @@ async function run(gl                       ,decodedTextures                   ,
   }
   const total=school.fish.length+kinds.reduce((n,k)=>n+bottom.animals[k].length,0)+
    featureKinds.reduce((sum,kind)=>sum+features.animals[kind].length,0)
-  get('status').textContent=(schooling?(paused?'停止中 · ':'群泳 · ')+total+' 匹':paused?'停止中':(f.mode===2?route.options[f.segment].text+' · ':'')+f.state)+(get('fps').checked?'　'+fps+' FPS':'')
+  const demoStatus=demo.isManualPaused?'デモ（一時停止） · ':'デモ · '+demoPhaseLabels[demo.phase]+' · '
+  get('status').textContent=(schooling?(paused?'停止中 · ':demoMode?demoStatus:'群泳 · ')+total+' 匹':paused?'停止中':(f.mode===2?route.options[f.segment].text+' · ':'')+f.state)+(get('fps').checked?'　'+fps+' FPS':'')
   scheduleFrame()
  }
  canvas.addEventListener('webglcontextlost',e=>{
