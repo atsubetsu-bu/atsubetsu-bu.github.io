@@ -32,7 +32,10 @@ select{width:100%;background:#123039;margin-top:5px}
 .species-stepper{display:inline-flex;align-items:center;border:1px solid #aad9cc36;border-radius:7px;overflow:hidden;background:#123039}
 .species-stepper button{border:0;border-radius:0;background:transparent;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1}
 .species-stepper button:hover:not(:disabled){background:#ffffff1f}
-.species-stepper output{min-width:24px;padding:0 3px;text-align:center;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--mint)}
+.species-stepper output,.species-stepper input.species-count{min-width:24px;padding:0 3px;text-align:center;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--mint)}
+.species-stepper input.species-count{width:44px;height:24px;border:0;background:transparent;font-family:inherit;outline:none;-moz-appearance:textfield;appearance:textfield}
+.species-stepper input.species-count::-webkit-outer-spin-button,.species-stepper input.species-count::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.species-stepper input.species-count:focus{background:#ffffff14}
 #species-empty{margin:10px 0 0;font-size:12px;color:#a5cecb;opacity:.8}
 #species-clear{width:100%;margin-top:8px;padding:7px 12px;font-size:13px}
 .light-row{display:grid;grid-template-columns:68px minmax(0,1fr) 36px;align-items:center;gap:6px;margin:8px 0}
@@ -49,6 +52,11 @@ button:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
 footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px}footer button{background:#ffffff12;border-color:#badfda3d}footer button:hover:not(:disabled){background:#ffffff24}#help{right:3%;bottom:5%;color:#acd1cf;font-size:12px;transition:opacity .2s ease,transform .2s ease,visibility .2s ease}
 #copyright{position:absolute;right:3%;bottom:10px;pointer-events:none;font-size:11px;letter-spacing:.12em;color:#a5cecb;opacity:.72}
 #status{position:absolute;top:5%;right:3%;color:var(--mint);font:13px monospace}
+#notice{position:absolute;top:calc(5% + 26px);left:50%;transform:translateX(-50%);z-index:15;display:flex;align-items:center;gap:10px;max-width:min(92vw,520px);padding:9px 14px;border-radius:12px;background:#0a252de6;border:1px solid #f0c26e88;color:#fff4dc;font-size:12.5px;line-height:1.4;backdrop-filter:blur(12px);box-shadow:0 8px 24px #0000004d}
+#notice[hidden]{display:none}
+#notice.error{border-color:#ff8a8a99;background:#2a1216e6;color:#ffe6e6}
+#notice-close{flex:none;border:0;background:transparent;color:inherit;padding:2px 6px;font-size:15px;line-height:1;opacity:.8}
+#notice-close:hover{opacity:1;background:#ffffff1a}
 #failure{position:absolute;top:30%;left:6%;right:6%;background:#132f34;max-width:680px;padding:20px;white-space:pre-wrap;word-break:break-word;z-index:20}
 body.fullscreen-mode header,body.fullscreen-mode #hud-bottom,body.fullscreen-mode aside,body.fullscreen-mode #status,body.fullscreen-mode #help,body.fullscreen-mode #copyright{display:none}
 #fullscreen-exit{position:absolute;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:10;background:#051a20cc;border:1px solid #badfda48;border-radius:999px;padding:8px 14px;font-size:13px;backdrop-filter:blur(12px);opacity:0;pointer-events:none;transition:opacity .25s ease}
@@ -58,6 +66,7 @@ body.fullscreen-mode header,body.fullscreen-mode #hud-bottom,body.fullscreen-mod
 <canvas></canvas>
 <header><svg width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="#85edd2" stroke-width="1.6"><circle cx="20" cy="20" r="18"/><path d="M3 19Q11 13 20 19T37 19M5 25Q12 20 20 25T35 25M12 13Q19 10 24 14"/></svg><span class="brand"><b>玻璃水景</b><small>— Lacus Vitreus</small></span></header>
 <div id="status"></div>
+<div id="notice" role="status" aria-live="polite" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="通知を閉じる">×</button></div>
 <button id="fullscreen-exit" type="button" hidden>✕ 全画面を終了</button>
 <aside><h2 id="swim-mode-heading">遊泳モード</h2>
 <select id="swim-mode" aria-labelledby="swim-mode-heading"><option value="0" selected>群泳</option><option value="1">単体遊泳</option><option value="2">その場観察</option><option value="3">経路再生</option></select>
@@ -145,8 +154,9 @@ const individualSize=(index       ,sample       )=>index===0?1:.5+sample
 
 // Height and vertical speed on a slow, slightly uneven swim cycle.
 function swimSway(time       ,rate       ,index       )                {
- const phase=time*rate*(1+.035*index)+index*2.4
- const rateForFish=rate*(1+.035*index)
+ const factor=1+.15*Math.sin(index*1.7)
+ const rateForFish=rate*factor
+ const phase=time*rateForFish+index*2.4
  const drift=.58*phase+.8
  return [.8*Math.sin(phase)+.2*Math.sin(drift),
   rateForFish*(.8*Math.cos(phase)+.116*Math.cos(drift))]
@@ -1173,7 +1183,7 @@ class School {
  }
 
  setCount(count        ) {
-  count = clamp(Math.round(count), 0, maxCount)
+  count = Math.max(0, Math.round(count))
   if (count <= this.fish.length) {
    if (count < this.fish.length) this.untilSteer = 0
    this.fish.length = count
@@ -1183,6 +1193,7 @@ class School {
   while (this.fish.length < count) {
    this.seed = this.seed * 16807 % 2147483647
    const fish = new SchoolFish(this.seed,this.fish.length,this.sizeRandom)
+   const step = this.fish.length > 64 ? Math.ceil(this.fish.length / 64) : 1
    // Choose the most spacious site from a fixed number of candidates.
    let best = -Infinity
    for (let attempt = 0; attempt < 32; attempt++) {
@@ -1190,7 +1201,10 @@ class School {
     const y = (fish.random() - .5) * tank.halfY * (20/18)
     const z = (fish.random() - .5) * tank.halfZ * (19/15)
     let clearance = Math.min(9,y-this.habitat.bottom(x,z),hardscapeClearance(this.habitat,x,y,z),wallClearance(tank,x,z))
-    for (const other of this.fish) clearance = Math.min(clearance, Math.hypot(x-other.x, y-other.y, z-other.z))
+    for (let k = 0; k < this.fish.length; k += step) {
+     const other = this.fish[k]
+     clearance = Math.min(clearance, Math.hypot(x-other.x, y-other.y, z-other.z))
+    }
     if (clearance <= best) continue
     best = clearance
     fish.x = x; fish.y = y; fish.z = z
@@ -1305,37 +1319,91 @@ class School {
    fish.cohesion.fill(0)
    fish.nearby = 0
   }
-  for (let i = 0; i < this.fish.length; i++) {
-   const a = this.fish[i]
-   for (let j = i + 1; j < this.fish.length; j++) {
-    const b = this.fish[j]
-    const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
-    const squared = x*x + y*y + z*z
-    if (squared >= neighborRange * neighborRange) continue
-    const distance = Math.sqrt(squared)
-    const weight = 1 - distance / neighborRange
-    a.nearby += weight; b.nearby += weight
-    a.cohesion[0] += x*weight; b.cohesion[0] -= x*weight
-    a.cohesion[1] += y*weight; b.cohesion[1] -= y*weight
-    a.cohesion[2] += z*weight; b.cohesion[2] -= z*weight
-    a.alignment[0] += b.headingX*weight; b.alignment[0] += a.headingX*weight
-    a.alignment[1] += b.headingY*weight; b.alignment[1] += a.headingY*weight
-    a.alignment[2] += b.headingZ*weight; b.alignment[2] += a.headingZ*weight
+  if (this.fish.length <= 64) {
+   for (let i = 0; i < this.fish.length; i++) {
+    const a = this.fish[i]
+    for (let j = i + 1; j < this.fish.length; j++) {
+     const b = this.fish[j]
+     const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+     const squared = x*x + y*y + z*z
+     if (squared >= neighborRange * neighborRange) continue
+     const distance = Math.sqrt(squared)
+     const weight = 1 - distance / neighborRange
+     a.nearby += weight; b.nearby += weight
+     a.cohesion[0] += x*weight; b.cohesion[0] -= x*weight
+     a.cohesion[1] += y*weight; b.cohesion[1] -= y*weight
+     a.cohesion[2] += z*weight; b.cohesion[2] -= z*weight
+     a.alignment[0] += b.headingX*weight; b.alignment[0] += a.headingX*weight
+     a.alignment[1] += b.headingY*weight; b.alignment[1] += a.headingY*weight
+     a.alignment[2] += b.headingZ*weight; b.alignment[2] += a.headingZ*weight
 
-    const range = separationRange * size * (a.sizeFactor + b.sizeFactor) / 2
-    const dx = b.headingX*b.speed - a.headingX*a.speed
-    const dy = b.headingY*b.speed - a.headingY*a.speed
-    const dz = b.headingZ*b.speed - a.headingZ*a.speed
-    const time = clamp(-(x*dx + y*dy + z*dz) / Math.max(.001, dx*dx + dy*dy + dz*dz), 0, .85)
-    const px = x + dx*time, py = y + dy*time, pz = z + dz*time
-    const nearest = Math.hypot(px,py,pz)
-    const urgency = 3.5 * Math.max(0, 1 - nearest / range) ** 2
-    if (urgency === 0) continue
-    // A small opposite vertical bias gives head-on encounters a passing side.
-    const length = Math.max(.01, Math.hypot(px, py + .32, pz))
-    a.separation[0] -= urgency*px/length; b.separation[0] += urgency*px/length
-    a.separation[1] -= urgency*(py+.32)/length; b.separation[1] += urgency*(py+.32)/length
-    a.separation[2] -= urgency*pz/length; b.separation[2] += urgency*pz/length
+     const range = separationRange * size * (a.sizeFactor + b.sizeFactor) / 2
+     const dx = b.headingX*b.speed - a.headingX*a.speed
+     const dy = b.headingY*b.speed - a.headingY*a.speed
+     const dz = b.headingZ*b.speed - a.headingZ*a.speed
+     const time = clamp(-(x*dx + y*dy + z*dz) / Math.max(.001, dx*dx + dy*dy + dz*dz), 0, .85)
+     const px = x + dx*time, py = y + dy*time, pz = z + dz*time
+     const nearest = Math.hypot(px,py,pz)
+     const urgency = 3.5 * Math.max(0, 1 - nearest / range) ** 2
+     if (urgency === 0) continue
+     // A small opposite vertical bias gives head-on encounters a passing side.
+     const length = Math.max(.01, Math.hypot(px, py + .32, pz))
+     a.separation[0] -= urgency*px/length; b.separation[0] += urgency*px/length
+     a.separation[1] -= urgency*(py+.32)/length; b.separation[1] += urgency*(py+.32)/length
+     a.separation[2] -= urgency*pz/length; b.separation[2] += urgency*pz/length
+    }
+   }
+  } else {
+   const grid = new Map                      ()
+   const cellKey = (cx        , cy        , cz        ) =>
+    ((cx + 512) * 1024 + (cy + 512)) * 1024 + (cz + 512)
+   for (const fish of this.fish) {
+    const key = cellKey(Math.floor(fish.x / neighborRange), Math.floor(fish.y / neighborRange), Math.floor(fish.z / neighborRange))
+    let bucket = grid.get(key)
+    if (!bucket) { bucket = []; grid.set(key, bucket) }
+    bucket.push(fish)
+   }
+   const rangeSq = neighborRange * neighborRange
+   const maxPerCell = 24
+   for (const a of this.fish) {
+    const cx = Math.floor(a.x / neighborRange)
+    const cy = Math.floor(a.y / neighborRange)
+    const cz = Math.floor(a.z / neighborRange)
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (let oz = -1; oz <= 1; oz++) {
+     const bucket = grid.get(cellKey(cx + ox, cy + oy, cz + oz))
+     if (!bucket) continue
+     const step = bucket.length > maxPerCell ? Math.ceil(bucket.length / maxPerCell) : 1
+     for (let k = 0; k < bucket.length; k += step) {
+      const b = bucket[k]
+      if (b === a) continue
+      const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+      const squared = x*x + y*y + z*z
+      if (squared >= rangeSq) continue
+      const distance = Math.sqrt(squared)
+      const weight = 1 - distance / neighborRange
+      a.nearby += weight
+      a.cohesion[0] += x*weight
+      a.cohesion[1] += y*weight
+      a.cohesion[2] += z*weight
+      a.alignment[0] += b.headingX*weight
+      a.alignment[1] += b.headingY*weight
+      a.alignment[2] += b.headingZ*weight
+
+      const range = separationRange * size * (a.sizeFactor + b.sizeFactor) / 2
+      const dx = b.headingX*b.speed - a.headingX*a.speed
+      const dy = b.headingY*b.speed - a.headingY*a.speed
+      const dz = b.headingZ*b.speed - a.headingZ*a.speed
+      const time = clamp(-(x*dx + y*dy + z*dz) / Math.max(.001, dx*dx + dy*dy + dz*dz), 0, .85)
+      const px = x + dx*time, py = y + dy*time, pz = z + dz*time
+      const nearest = Math.hypot(px,py,pz)
+      const urgency = 3.5 * Math.max(0, 1 - nearest / range) ** 2
+      if (urgency === 0) continue
+      const length = Math.max(.01, Math.hypot(px, py + .32, pz))
+      a.separation[0] -= urgency*px/length
+      a.separation[1] -= urgency*(py+.32)/length
+      a.separation[2] -= urgency*pz/length
+     }
+    }
    }
   }
   for (const fish of this.fish) this.chooseHeading(fish, size, centering, attraction)
@@ -1816,7 +1884,7 @@ class BottomPopulation {
 
  setCount(species              ,count       ){
   const animals=this.animals[species]
-  count=clamp(Math.round(count),0,bottomSpecies[species].max)
+  count=Math.max(0,Math.round(count))
   if(count<animals.length)animals.length=count
   while(animals.length<count){
    const seed=this.seeds[species]*16807%2147483647
@@ -1833,7 +1901,10 @@ class BottomPopulation {
     if(clearance<0)continue
     let space=Math.min(4,clearance)+.11*z
     for(const kind of bottomKinds){
-     for(const other of this.animals[kind]){
+     const group=this.animals[kind]
+     const step=group.length>64?Math.ceil(group.length/64):1
+     for(let k=0;k<group.length;k+=step){
+      const other=group[k]
       if(other.flight)continue
       const gap=Math.hypot(x-other.x,z-other.z)-this.radius(animal)-this.radius(other)
       space=Math.min(space,gap)
@@ -2224,6 +2295,10 @@ class Arowana {
          centerZ=2.1
          altitude=12.34
          rise=2.5
+         minY=10
+         maxY=15
+         avoidY=0
+         paceFactor=1
          limitTurn=false
 
                   random
@@ -2250,7 +2325,7 @@ class Arowana {
   this.scale=size
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                   =[]){
   const tank=habitat.tank??standardTank
   const custom=tank!==standardTank||this.index>0
   const half=Math.min(tank.halfX,tank.halfZ)
@@ -2259,11 +2334,13 @@ class Arowana {
   const rx=custom?tank.halfX-margin:cruiseWidth
   const rz=custom?tank.halfZ-margin:cruiseDepth
   const cz=custom?0:2.1
-  const upper=tank.halfY-3.16*this.scale-(this.index%3)*1.3
+  const depthSpread=this.index===0?0:((this.index*.618034)%1)*Math.min(4.2,tank.halfY*.22)
+  const upper=tank.halfY-3.16*this.scale-depthSpread
   const maxSpan=Math.min(9,tank.halfY*.32)
   this.cruiseX=rx;this.cruiseZ=rz;this.centerX=0;this.centerZ=cz
   this.limitTurn=custom
   this.rise=.27;this.altitude=upper-.27
+  this.minY=this.altitude-this.rise;this.maxY=this.altitude+this.rise;this.avoidY=0
   let best=-Infinity
   for(const shift of [0,rx*.27,-rx*.27,rx*.45,-rx*.45]){
    const xRadius=rx-Math.abs(shift),zRadius=tank.radius?rz-Math.abs(shift):rz
@@ -2272,25 +2349,55 @@ class Arowana {
     1.75*this.scale,2.65*this.scale,Math.max(0,upper-maxSpan*2),upper)
    for(const [bottom,top] of bands){
     const span=Math.min(maxSpan,top-bottom)
-    const score=span-(upper-top)*.52-Math.abs(shift)*.045
+    const candidateRise=span/2
+    const candidateAlt=top-candidateRise
+    let peerBonus=0
+    if(previous.length){
+     let minOrbitGap=Infinity
+     for(const other of previous){
+      const gap=Math.abs(shift-other.centerX)+Math.abs(xRadius-other.cruiseX)+Math.abs(candidateAlt-other.altitude)*1.5
+      if(gap<minOrbitGap)minOrbitGap=gap
+     }
+     peerBonus=Math.min(8,minOrbitGap)*.32
+    }
+    const score=span-(upper-top)*.52-Math.abs(shift)*.045+peerBonus
     if(score<=best)continue
     best=score
     this.cruiseX=xRadius;this.cruiseZ=zRadius
     this.centerX=shift
     this.limitTurn=custom||shift!==0
-    this.rise=span/2
-    this.altitude=top-this.rise
+    this.rise=candidateRise
+    this.altitude=candidateAlt
+    this.minY=bottom;this.maxY=top
    }
-   if(shift===0&&best>=maxSpan*.65)break
+   if(!previous.length&&shift===0&&best>=maxSpan*.65)break
   }
   this.rise*=worldScale
   this.updatePose(4*worldScale)
  }
 
- tick(speedScale=1){
+ tick(speedScale=1,peers                   =[]){
   const {angle}=this
   this.elapsed+=dt
-  const pace=(4.0+.38*Math.sin(this.elapsed*.56+this.index)+.33*Math.sin(angle*2))*speedScale
+  let targetPace=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const minGap=18*this.scale,vertGap=3.5*this.scale
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const closeness=1-dist/minGap
+    if(dx*fx+dz*fz>0)targetPace=Math.min(targetPace,1-.4*closeness)
+    const dir=Math.abs(dy)>.3?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*2.2*this.scale
+   }
+   targetAvoidY=clamp(targetAvoidY,-3*this.scale,3*this.scale)
+  }
+  this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.0*dt,1.0*dt)
+  const pace=(4.0+.38*Math.sin(this.elapsed*.56+this.index)+.33*Math.sin(angle*2))*speedScale*this.paceFactor
   const tangent=Math.hypot(this.cruiseX*Math.sin(angle),this.cruiseZ*Math.cos(angle))
   const cruise=this.limitTurn?Math.min(pace,1.65*tangent**3/(this.cruiseX*this.cruiseZ)):pace
   this.angle=(angle+cruise*dt/tangent)%(2*pi)
@@ -2323,7 +2430,7 @@ class Arowana {
   this.x=this.centerX+this.cruiseX*Math.cos(a)
   this.z=this.centerZ+this.cruiseZ*Math.sin(a)
   const [height,verticalSpeed]=swimSway(this.elapsed,.20,this.index)
-  this.y=this.altitude+this.rise*height
+  this.y=clamp(this.altitude+this.rise*height+this.avoidY,this.minY,this.maxY)
   const dx=-this.cruiseX*Math.sin(a),dz=this.cruiseZ*Math.cos(a)
   this.yaw=Math.atan2(dz,dx)
   this.pitch=clamp(Math.atan2(this.rise*verticalSpeed,speed),-.12,.12)
@@ -2645,6 +2752,10 @@ class Sacabambaspis {
          centerX=9.75
          centerZ=0
          rise=2.5
+         minY=4.5
+         maxY=9.5
+         avoidY=0
+         paceFactor=1
 
          sizeFactor
                   index
@@ -2662,7 +2773,7 @@ class Sacabambaspis {
   this.scale=sacabambaspisScale*size
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                         =[]){
   const tank=habitat.tank??standardTank
   const half=Math.min(tank.halfX,tank.halfZ)
   const sizeFactor=Math.min(this.sizeFactor,Math.max(1,(half-.55)/11.8))
@@ -2671,11 +2782,13 @@ class Sacabambaspis {
   const spareX=Math.max(0,tank.halfX-tank.halfZ)
   const highestSolid=habitat.solids.reduce((height,solid)=>
    Math.max(height,solid.a[1]+solid.radius,solid.b[1]+solid.radius),-tank.halfY)
+  const depthSpread=this.index===0?0:((this.index*.618034)%1)*Math.min(5,tank.halfY*.28)
   const preferred=Math.min(tank.halfY-6.8*sizeFactor,
-   Math.max(tank.halfY*.22,highestSolid+4.1*sizeFactor)+(this.index%3)*1.4)
+   Math.max(tank.halfY*.22,highestSolid+4.1*sizeFactor)+depthSpread)
   const upper=tank.halfY-5.2*sizeFactor,wantedRise=Math.min(6,tank.halfY*.25)
   this.circuit=radius;this.centerX=spareX*.65;this.centerZ=0
   this.rise=Math.min(.36,radius*.075);this.altitude=preferred
+  this.minY=preferred-this.rise;this.maxY=preferred+this.rise;this.avoidY=0
   let best=-Infinity
   const paths=spareX?[[spareX*.65,0,1],[spareX*.96,0,.77],[spareX*1.1,tank.halfZ*.14,.36],
    [spareX*1.1,-tank.halfZ*.14,.36],[0,0,.77],[-spareX*.75,0,.77]]:
@@ -2690,22 +2803,51 @@ class Sacabambaspis {
    for(const [bottom,top] of bands){
     const rise=Math.min(wantedRise,(top-bottom)/2)
     const altitude=clamp(preferred,bottom+rise,top-rise)
-    const score=rise-Math.abs(altitude-preferred)*.18-i*.24
+    let peerBonus=0
+    if(previous.length){
+     let minOrbitGap=Infinity
+     for(const other of previous){
+      const gap=Math.hypot(cx-other.centerX,cz-other.centerZ)+Math.abs(pathRadius-other.circuit)+Math.abs(altitude-other.altitude)*1.5
+      if(gap<minOrbitGap)minOrbitGap=gap
+     }
+     peerBonus=Math.min(8,minOrbitGap)*.35
+    }
+    const score=rise-Math.abs(altitude-preferred)*.18-i*.24+peerBonus
     if(score<=best)continue
     best=score
     this.circuit=pathRadius;this.centerX=cx;this.centerZ=cz
     this.rise=rise;this.altitude=altitude
+    this.minY=bottom;this.maxY=top
    }
-   if(i===0&&best>=wantedRise*.65)break
+   if(!previous.length&&i===0&&best>=wantedRise*.65)break
   }
   this.rise*=worldScale
   this.updatePose(2.3*worldScale)
  }
 
- tick(speedScale=1){
+ tick(speedScale=1,peers                         =[]){
   this.time+=dt
+  let targetPace=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const sf=this.scale/sacabambaspisScale
+   const minGap=18*sf,vertGap=4*sf
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const closeness=1-dist/minGap
+    if(dx*fx+dz*fz>0)targetPace=Math.min(targetPace,1-.4*closeness)
+    const dir=Math.abs(dy)>.3?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*2.2*sf
+   }
+   targetAvoidY=clamp(targetAvoidY,-3*sf,3*sf)
+  }
+  this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.0*dt,1.0*dt)
   const glide=.36+.64*(1-Math.cos(this.angle)**6)
-  const pace=glide*(2.30+.28*Math.sin(this.time*.65)+.17*Math.sin(this.angle*2))*speedScale
+  const pace=glide*(2.30+.28*Math.sin(this.time*.65)+.17*Math.sin(this.angle*2))*speedScale*this.paceFactor
   const turn=Math.min(pace/this.circuit,.52*speedScale)
   this.angle=(this.angle+turn*dt)%(2*pi)
   this.phase=(this.phase+dt*2*pi*(.79+.12*Math.sin(this.time*.65)))%(2*pi)
@@ -2718,7 +2860,7 @@ class Sacabambaspis {
   this.x=this.centerX+this.circuit*Math.cos(a)
   this.z=this.centerZ+this.circuit*Math.sin(a)
   const [height,verticalSpeed]=swimSway(this.time,.195,this.index)
-  this.y=this.altitude+this.rise*height
+  this.y=clamp(this.altitude+this.rise*height+this.avoidY,this.minY,this.maxY)
   this.yaw=Math.atan2(Math.cos(a),-Math.sin(a))
   this.pitch=clamp(Math.atan2(this.rise*verticalSpeed,speed),-.11,.11)
  }
@@ -2929,14 +3071,21 @@ class MoonJelly {
   this.scale=size
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                     =[]){
   const tank=habitat.tank??standardTank
   const scale=this.scale=this.sizeFactor
   this.orbitX=Math.min(6,tank.halfX*.13)*worldScale
   this.orbitZ=Math.min(4.5,tank.halfZ*.12)*worldScale
   const desiredRise=Math.min(7,tank.halfY*.32)
   let best=-Infinity
-  for(const [u,v] of [[.36,.31],[.18,.30],[-.33,.32],[.35,-.2],[0,.1],[.55,0],[.23,-.36]]){
+  const sites                  =[[.36,.31],[.18,.30],[-.33,.32],[.35,-.2],[0,.1],[.55,0],[.23,-.36]]
+  if(this.index>0){
+   for(let m=0;m<28;m++){
+    const a=m*2.39996+this.index*2.39996,k=.76*Math.sqrt((m+.5)/28)
+    sites.push([k*Math.cos(a),k*Math.sin(a)])
+   }
+  }
+  for(const [u,v] of sites){
    for(const height of [.27,.42,.12,.51,-.08]){
     const x=u*tank.halfX,z=v*tank.halfZ,y=tank.halfY*height
     let room=Infinity,wall=Infinity
@@ -2948,9 +3097,19 @@ class MoonJelly {
       hardscapeClearance(habitat,px,y-2.7*scale,pz)-2.35*scale,
       y-4.6*scale-habitat.bottom(px,pz),tank.halfY-y-3.7*scale)
     }
+    let peerScore=0
+    if(previous.length){
+     let gap=Infinity
+     for(const other of previous){
+      const [ox,oy,oz]=other.center
+      const clearance=Math.hypot(x-ox,.5*(y-oy),z-oz)-4.8*(other.scale+scale)-other.orbitX
+      if(clearance<gap)gap=clearance
+     }
+     peerScore=gap<0?gap*3.5:Math.min(10,gap)*.6
+    }
     const preference=this.index===0?0:.36*(u*Math.cos(this.index*2.4)+v*Math.sin(this.index*2.4))
     const verticalRoom=room-.60*scale
-    const score=Math.min(2.1,wall)+2*Math.min(0,wall)+Math.min(desiredRise,verticalRoom)+preference
+    const score=Math.min(2.1,wall)+2*Math.min(0,wall)+Math.min(desiredRise,verticalRoom)+preference+peerScore
     if(score>best){
      best=score
      this.center=[x,y,z]
@@ -3147,6 +3306,10 @@ class Nishikigoi {
          circuit=7.8
          center=[0,-1,1]
          rise=3.5
+         minY=-4.5
+         maxY=2.5
+         avoidY=0
+         paceFactor=1
 
          sizeFactor
                   index
@@ -3164,14 +3327,14 @@ class Nishikigoi {
   this.scale=size
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                      =[]){
   const tank=habitat.tank??standardTank
   const half=Math.min(tank.halfX,tank.halfZ)
   this.scale=Math.min(this.sizeFactor,Math.max(1,(half-.75)/10.5))
   const circuit=Math.min(19,Math.sqrt((half-.75)**2-(9.25*this.scale)**2)-2.55*this.scale)
   const desiredRise=Math.min(10,tank.halfY*.40)
   let best=-Infinity
-  const preferredLevel=-.13+(this.index%3)*.25
+  const preferredLevel=this.index===0?-.13:-.38+((this.index*.618034)%1)*.78
   for(const [cx,cz,span] of [[.24,.16,1],[.38,.07,1],[.12,.07,1],[0,0,1],[-.25,.02,1],
    [.46,.02,.74],[.38,-.18,.74],[-.40,-.08,.74],[.55,-.25,.65],[.52,.26,.65],[.62,.21,.51]]){
    const pathRadius=circuit*span
@@ -3189,13 +3352,24 @@ class Nishikigoi {
      }
     }
     const verticalRoom=gap-1.25*this.scale
+    let peerBonus=0
+    if(previous.length){
+     let minOrbitGap=Infinity
+     for(const other of previous){
+      const d=Math.hypot(x-other.center[0],z-other.center[2])+Math.abs(pathRadius-other.circuit)+Math.abs(y-other.center[1])*1.5
+      if(d<minOrbitGap)minOrbitGap=d
+     }
+     peerBonus=Math.min(8,minOrbitGap)*.38
+    }
     const score=Math.min(wall,2.35)+2*Math.min(wall,0)+Math.min(verticalRoom,desiredRise)
-     -.95*Math.abs(level-preferredLevel)-(1-span)
+     -.95*Math.abs(level-preferredLevel)-(1-span)+peerBonus
     if(score>best){
      best=score
      this.circuit=pathRadius
      this.center=[x,y,z]
-     this.rise=clamp(verticalRoom,Math.min(.32,Math.max(0,gap)*.35),desiredRise)
+     const r=clamp(verticalRoom,Math.min(.32,Math.max(0,gap)*.35),desiredRise)
+     this.rise=r
+     this.minY=y-r;this.maxY=y+r;this.avoidY=0
     }
    }
   }
@@ -3203,10 +3377,28 @@ class Nishikigoi {
   this.updatePose(3.3*worldScale)
  }
 
- tick(speedScale=1){
+ tick(speedScale=1,peers                      =[]){
   this.time+=dt
+  let targetPace=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const minGap=16*this.scale,vertGap=3.5*this.scale
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const closeness=1-dist/minGap
+    if(dx*fx+dz*fz>0)targetPace=Math.min(targetPace,1-.4*closeness)
+    const dir=Math.abs(dy)>.3?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*2.2*this.scale
+   }
+   targetAvoidY=clamp(targetAvoidY,-3*this.scale,3*this.scale)
+  }
+  this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.0*dt,1.0*dt)
   const surge=Math.sin(this.time*.64)
-  const speed=(3.3+.49*surge+.16*Math.sin(this.time*.33+1.3))*speedScale
+  const speed=(3.3+.49*surge+.16*Math.sin(this.time*.33+1.3))*speedScale*this.paceFactor
   const turn=Math.min(.83*speedScale,speed/this.circuit)
   this.angle=(this.angle+dt*turn)%(2*pi)
   this.phase=(this.phase+dt*2*pi*(.89+.12*surge))%(2*pi)
@@ -3219,7 +3411,7 @@ class Nishikigoi {
   this.x=this.center[0]+this.circuit*c
   this.z=this.center[2]+this.circuit*s
   const [height,verticalSpeed]=swimSway(this.time,.235,this.index)
-  this.y=this.center[1]+this.rise*height
+  this.y=clamp(this.center[1]+this.rise*height+this.avoidY,this.minY,this.maxY)
   this.yaw=Math.atan2(c,-s)
   this.pitch=clamp(Math.atan2(this.rise*verticalSpeed,speed),-.13,.13)
  }
@@ -3429,14 +3621,21 @@ class Clione {
   this.updatePose()
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                  =[]){
   const tank=habitat.tank??standardTank
   const scale=this.scale
   this.orbitX=Math.min(5.4,tank.halfX*.20)*worldScale
   this.orbitZ=Math.min(4.2,tank.halfZ*.23)*worldScale
   const desiredRise=Math.min(5.2,tank.halfY*.30)
   let best=-Infinity
-  for(const [u,v] of [[-.12,.22],[.24,.27],[-.35,-.14],[.38,-.18],[0,.02],[.48,.08]]){
+  const sites                  =[[-.12,.22],[.24,.27],[-.35,-.14],[.38,-.18],[0,.02],[.48,.08]]
+  if(this.index>0){
+   for(let m=0;m<28;m++){
+    const a=m*2.39996+this.index*2.39996,k=.78*Math.sqrt((m+.5)/28)
+    sites.push([k*Math.cos(a),k*Math.sin(a)])
+   }
+  }
+  for(const [u,v] of sites){
    for(const level of [.22,.38,.05,-.12,.52]){
     const x=u*tank.halfX,z=v*tank.halfZ,y=level*tank.halfY
     let room=Infinity,wall=Infinity
@@ -3446,9 +3645,19 @@ class Clione {
      room=Math.min(room,hardscapeClearance(habitat,px,y,pz)-1.15*scale,
       y-1.25*scale-habitat.bottom(px,pz),tank.halfY-y-1.25*scale)
     }
+    let peerScore=0
+    if(previous.length){
+     let gap=Infinity
+     for(const other of previous){
+      const [ox,oy,oz]=other.center
+      const clearance=Math.hypot(x-ox,.6*(y-oy),z-oz)-1.5*(other.scale+scale)-other.orbitX*.6
+      if(clearance<gap)gap=clearance
+     }
+     peerScore=gap<0?gap*3.5:Math.min(10,gap)*.6
+    }
     const verticalRoom=room-.32*scale
     const separation=this.index===0?0:.28*(u*Math.cos(this.index*2.4)+v*Math.sin(this.index*2.4))
-    const score=Math.min(2.2,wall)+2*Math.min(0,wall)+Math.min(desiredRise,verticalRoom)+separation
+    const score=Math.min(2.2,wall)+2*Math.min(0,wall)+Math.min(desiredRise,verticalRoom)+separation+peerScore
     if(score>best){
      best=score
      this.center=[x,y,z]
@@ -3716,7 +3925,7 @@ class CardinalSchool {
 
  setCount(count       ){
   const previous=this.fish.length
-  this.school.setCount(clamp(Math.round(count),0,cardinalLimit))
+  this.school.setCount(Math.max(0,Math.round(count)))
   if(this.fish.length>previous)this.place(previous)
   return this.fish.length
  }
@@ -3857,6 +4066,7 @@ class Mendako {
  x=0;y=0;z=0;yaw=0;pitch=0;phase=0;effort=0
  scale
          size
+                  index
                   side
          age=0
          driftTime=0
@@ -3868,24 +4078,38 @@ class Mendako {
 
  constructor(size=1,index=0){
   this.size=this.scale=mendakoScale*size
-  this.side=index===0?-1:1
+  this.index=index
+  this.side=index%2===0?-1:1
   this.age=index*4.3
+  this.driftTime=index*3.1
  }
  setSize(size       ){
   this.size=this.scale=mendakoScale*size
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                   =[]){
   const tank=habitat.tank??standardTank
   const {halfX,halfY,halfZ}=tank
-  // Reserve separate halves of the tank. Test the whole drifting disc, including
-  // the lowest edge of the skirt and the tips of the upturned fins.
+  // Reserve separate halves of the tank for the first pair; spread further
+  // individuals across open floor space using peer clearance.
+  const crowded=this.index>=2
   let best=-Infinity
   for(const factor of [1,.9,.8,.7,.6,.5,.4,.3]){
    const scale=this.size*factor,radius=1.12*scale+.16
+   const sites                  =[]
    for(const u of [.46,.52,.39,.59,.32,.66])for(const v of [.34,.18,.03,-.18,-.34,.51]){
-    const x=this.side*halfX*u,z=halfZ*v
-    const drift=Math.min(3.3,wallClearance(tank,x,z)-radius,Math.abs(x)-radius)
+    sites.push([this.side*u,v])
+   }
+   if(crowded){
+    for(let m=0;m<24;m++){
+     const a=m*2.39996+this.index*2.39996,k=.76*Math.sqrt((m+.5)/24)
+     sites.push([k*Math.cos(a),k*Math.sin(a)])
+    }
+   }
+   for(const [sx,v] of sites){
+    const x=halfX*sx,z=halfZ*v
+    const wallGap=wallClearance(tank,x,z)-radius
+    const drift=crowded?Math.min(3.3,wallGap):Math.min(3.3,wallGap,Math.abs(x)-radius)
     if(drift<.14)continue
     const reach=radius+drift
     let floor=habitat.bottom(x,z)
@@ -3898,8 +4122,18 @@ class Mendako {
     const low=floor+.68*scale+.49,high=halfY-.97*scale-.35
     const rise=Math.min(3.3,(high-low)/2)
     if(rise<.65)continue
-    const y=clamp(-halfY*.28,low+rise,high-rise)
-    const score=rise+.32*drift-.21*Math.abs(y+halfY*.28)+v
+    const targetY=crowded?-halfY*.28+(((this.index*.618034)%1)-.5)*Math.min(4,high-low): -halfY*.28
+    const y=clamp(targetY,low+rise,high-rise)
+    let peerScore=0
+    if(crowded&&previous.length){
+     let gap=Infinity
+     for(const other of previous){
+      const clearance=Math.hypot(x-other.cx,(y-other.cy)*.6,z-other.cz)-1.2*(other.scale+scale)-other.drift
+      if(clearance<gap)gap=clearance
+     }
+     peerScore=gap<0?gap*4:Math.min(10,gap)*.7
+    }
+    const score=rise+.32*drift-.21*Math.abs(y+halfY*.28)+v+peerScore
     if(score>best){
      best=score
      this.scale=scale
@@ -4195,64 +4429,109 @@ function axLocation(path        ,a       ){
 // and the lateral excursion of the tail during a swimming bout.
 const axBody=[[7.3,1.65],[4.7,3.26],[1.5,1.98],[-1.55,2.78],[-4.6,1.9],[-7.4,2.18]]
 
-function axRoute(h        ,scale       ,index       ,occupied              ){
+function axRotate   (items             ,shift       ){
+ if(!shift)return items
+ const n=items.length
+ return items.map((_,i)=>items[(i+shift)%n])
+}
+
+function axRoute(h        ,scale       ,index       ,occupied              ,peerAnchors              ,fastFallback=false){
  const tank=h.tank??standardTank
- const tracks          =[]
- for(const size of [1,.69,.43])for(const z of [.34,.11,-.18,.51,-.39]){
-  for(const offset of [.18,0,.36]){
-   tracks.push({x:(index?1:-1)*offset*tank.halfX,z:z*tank.halfZ,
-    rx:Math.min(tank.halfX*.32,11)*size,rz:Math.min(tank.halfZ*.32,6)*size})
+ const side=index%2?1:-1
+ const shift=index>=2?index:0
+ if(!fastFallback){
+  const tracks          =[]
+  const zEllipses=axRotate([.34,.11,-.18,.51,-.39],shift)
+  const xOffsets=axRotate([.18,0,.36],shift)
+  for(const size of [1,.69,.43])for(const z of zEllipses){
+   for(const offset of xOffsets){
+    tracks.push({x:side*offset*tank.halfX,z:z*tank.halfZ,
+     rx:Math.min(tank.halfX*.32,11)*size,rz:Math.min(tank.halfZ*.32,6)*size})
+   }
+  }
+  // In rocky layouts an elongated animal may have room to walk along a
+  // channel but not to turn around. Let it back up along that channel.
+  const zChannels=axRotate([.67,.73,.78,.47,.19,-.19,-.55,-.73,0],shift)
+  const channelOffsets=axRotate([.29,.51,0,.7,.82],shift)
+  for(const distance of [5,2.2,.8])for(const z of zChannels){
+   for(const offset of channelOffsets)for(const heading of [0,.21,-.21,pi/2]){
+    tracks.push({x:side*offset*tank.halfX,z:z*tank.halfZ,rx:distance,rz:0,heading:heading+(index%2)*pi})
+   }
+  }
+  for(const factor of [1,.9,.8,.7,.6,.5,.4,.3,.2]){
+   const s=scale*factor
+   let fallback
+   for(const path of tracks){
+    let open=true
+    const steps=path.rz?72:20
+    const footprint              =[]
+    for(let i=0;i<steps&&open;i++){
+     const {x,yaw,z}=axLocation(path,i*2*pi/steps),y=h.bottom(x,z)+1.28*s
+     for(const [station,width] of axBody){
+      const px=x+s*station*Math.cos(yaw),pz=z+s*station*Math.sin(yaw),gap=width*s+.37
+      footprint.push([px,pz,width*s])
+      if(wallClearance(tank,px,pz)<gap||hardscapeClearance(h,px,y,pz)<gap||
+         hardscapeClearance(h,px,y+2.9,pz)<gap||
+         occupied.some(([ox,oz,r])=>(ox-px)**2+(oz-pz)**2<(r+gap)**2)){
+       open=false
+       break
+      }
+     }
+    }
+    if(open){
+     const candidate={path,scale:s,footprint}
+     fallback??=candidate
+     // Prefer routes with a clear column for an occasional air gulp.
+     if([0,pi/2,pi].some(a=>{
+      const {x,z}=axLocation(path,a)
+      return axClearAbove(h,path,a,s,h.bottom(x,z)+1.28*s,tank.halfY)
+     }))return candidate
+    }
+   }
+   if(fallback)return fallback
   }
  }
- // In rocky layouts an elongated animal may have room to walk along a
- // channel but not to turn around. Let it back up along that channel.
- for(const distance of [5,2.2,.8])for(const z of [.67,.73,.78,.47,.19,-.19,-.55,-.73,0]){
-  for(const offset of [.29,.51,0,.7,.82])for(const heading of [0,.21,-.21,pi/2]){
-   tracks.push({x:(index?1:-1)*offset*tank.halfX,z:z*tank.halfZ,rx:distance,rz:0,heading:heading+index*pi})
+ // A very dense layout or large population falls back to a fast grid search.
+ // Separate environment clearance from peer distance so crowding does not shrink individuals.
+ let best=-Infinity,bestEnv=1,spot={x:0,z:0}
+ const sampled=peerAnchors.length>64?peerAnchors.filter((_,k)=>k%Math.ceil(peerAnchors.length/64)===0):peerAnchors
+ const ox=((index*.618034)%1-.5)*tank.halfX/13
+ const oz=((index*.414214)%1-.5)*tank.halfZ/11
+ for(let i=-12;i<=12;i++)for(let j=-10;j<=10;j++){
+  const x=clamp(i*tank.halfX/13+ox,-tank.halfX*.9,tank.halfX*.9)
+  const z=clamp(j*tank.halfZ/11+oz,-tank.halfZ*.9,tank.halfZ*.9)
+  const y=h.bottom(x,z)
+  const envGap=Math.min(wallClearance(tank,x,z),hardscapeClearance(h,x,y,z),hardscapeClearance(h,x,y+3,z))
+  if(envGap<.6)continue
+  let peerGap=Infinity
+  for(const [u,v,r] of sampled){
+   const d=Math.hypot(x-u,z-v)-r
+   if(d<peerGap)peerGap=d
   }
+  const peerScore=peerGap===Infinity?12:peerGap<0?peerGap*3.5:Math.min(14,peerGap)
+  const score=Math.min(envGap,10)*1.1+peerScore
+  if(score>best){best=score;bestEnv=envGap;spot={x,z}}
  }
- for(const factor of [1,.9,.8,.7,.6,.5,.4,.3,.2]){
-  const s=scale*factor
-  let fallback
-  for(const path of tracks){
+ const s=clamp(bestEnv/8.5,.15,scale)
+ const baseHeading=(index*2.39996)%(2*pi)
+ for(const distance of [3.2,1.8,.9]){
+  for(const delta of [0,pi/2,.35,-.35]){
+   const path        ={x:spot.x,z:spot.z,rx:distance,rz:0,heading:baseHeading+delta}
    let open=true
-   const steps=path.rz?72:20
-   const footprint              =[]
-   for(let i=0;i<steps&&open;i++){
-    const {x,yaw,z}=axLocation(path,i*2*pi/steps),y=h.bottom(x,z)+1.28*s
+   for(let i=0;i<12&&open;i++){
+    const {x,yaw,z}=axLocation(path,i*2*pi/12),y=h.bottom(x,z)+1.28*s
     for(const [station,width] of axBody){
-     const px=x+s*station*Math.cos(yaw),pz=z+s*station*Math.sin(yaw),gap=width*s+.37
-     footprint.push([px,pz,width*s])
-     if(wallClearance(tank,px,pz)<gap||hardscapeClearance(h,px,y,pz)<gap||
-        hardscapeClearance(h,px,y+2.9,pz)<gap||
-        occupied.some(([ox,oz,r])=>(ox-px)**2+(oz-pz)**2<(r+gap)**2)){
+     const px=x+s*station*Math.cos(yaw),pz=z+s*station*Math.sin(yaw),gap=width*s+.25
+     if(wallClearance(tank,px,pz)<gap||hardscapeClearance(h,px,y,pz)<gap||hardscapeClearance(h,px,y+2.5,pz)<gap){
       open=false
       break
      }
     }
    }
-   if(open){
-    const candidate={path,scale:s,footprint}
-    fallback??=candidate
-    // Prefer routes with a clear column for an occasional air gulp.
-    if([0,pi/2,pi].some(a=>{
-     const {x,z}=axLocation(path,a)
-     return axClearAbove(h,path,a,s,h.bottom(x,z)+1.28*s,tank.halfY)
-    }))return candidate
-   }
+   if(open)return {path,scale:s,footprint:[[spot.x,spot.z,6*s+distance]               ]}
   }
-  if(fallback)return fallback
  }
- // A very dense layout may leave only a small patch of free sand.
- let best=-Infinity,spot={x:0,z:0}
- for(let i=-12;i<=12;i++)for(let j=-10;j<=10;j++){
-  const x=i*tank.halfX/13,z=j*tank.halfZ/11,y=h.bottom(x,z)
-  const gap=Math.min(wallClearance(tank,x,z),hardscapeClearance(h,x,y,z),
-   hardscapeClearance(h,x,y+3,z),...occupied.map(([u,v,r])=>Math.hypot(x-u,z-v)-r))
-  if(gap>best){best=gap;spot={x,z}}
- }
- const s=clamp(best/12,.05,scale)
- return {path:{...spot,rx:s,rz:s},scale:s,footprint:[[spot.x,spot.z,10*s]               ]}
+ return {path:{...spot,rx:Math.max(.5*s,.25),rz:0,heading:baseHeading},scale:s,footprint:[[spot.x,spot.z,6*s]               ]}
 }
 
 function axGround(habitat        ,x       ,z       ,yaw       ,scale       ){
@@ -4346,9 +4625,21 @@ class Axolotl {
  setSize(size       ){
   this.size=this.scale=size
  }
- setHabitat(h        ,first         ){
+ setHabitat(h        ,others                            ){
   this.habitat=h
-  const route=axRoute(h,this.size,this.index,first?.footprint??[])
+  const list=others?(Array.isArray(others)?others:[others]):[]
+  const occupied              =[]
+  const peerAnchors              =[]
+  for(const other of list){
+   if(other===this)continue
+   occupied.push(...other.footprint)
+   if(other.footprint.length<=4)peerAnchors.push(...other.footprint)
+   else{
+    const stride=Math.ceil(other.footprint.length/4)
+    for(let k=0;k<other.footprint.length;k+=stride)peerAnchors.push(other.footprint[k])
+   }
+  }
+  const route=axRoute(h,this.size,this.index,occupied,peerAnchors,list.length>=6)
   this.footprint=route.footprint
   this.path=route.path
   this.scale=route.scale
@@ -4581,9 +4872,9 @@ class CombJelly {
   const tank=h.tank??standardTank
   let best=-Infinity
   // Keep the full tilted silhouette within the free space around the drift.
-  for(let j=0;j<32;j++){
-   const a=j*2.4+this.index*pi*.64
-   const ring=[.56,.32,.74,.08][j%4]
+  for(let j=0;j<64;j++){
+   const a=j<32?j*2.4+this.index*pi*.64:(j-32)*2.39996+this.index*2.39996
+   const ring=j<32?[.56,.32,.74,.08][j%4]:.84*Math.sqrt((j-31.5)/32)
    const x=Math.cos(a)*tank.halfX*ring,z=Math.sin(a)*tank.halfZ*ring
    for(const height of [.32,.48,.13,-.12,.62,-.35]){
     const y=tank.halfY*height
@@ -4595,13 +4886,17 @@ class CombJelly {
      const [cx,cy,cz]=other.center
      separation=Math.min(separation,Math.hypot(cx-x,cy-y,cz-z)-4.87*other.scale-other.radius)
     }
+    const candidateScale=Math.min(this.size,Math.max(.1,(space-1.1)/4.87))
+    const margin=separation-4.87*candidateScale
+    const overlapPenalty=margin<0?margin*3.5:0
     const desired=4.87*this.size+5.3
-    const score=Math.min(space,desired)+.7*Math.min(separation,desired)-.024*j
+    const score=Math.min(space,desired)+.7*Math.min(separation,desired)+overlapPenalty-.024*j
     if(score>best){
      best=score
      this.center=[x,y,z]
-     this.scale=Math.min(this.size,Math.max(.1,(space-1.1)/4.87))
-     this.radius=Math.max(0,Math.min(5.3,space-4.87*this.scale,Math.max(1.95,separation-4.87*this.scale)))*worldScale
+     this.scale=candidateScale
+     const minRadius=margin<0?1.7:1.95
+     this.radius=Math.max(0,Math.min(5.3,space-4.87*this.scale,Math.max(minRadius,margin)))*worldScale
     }
    }
   }
@@ -4764,11 +5059,11 @@ class Victoria{
   const tank=h.tank??standardTank
   let best=-Infinity
   // Probe a vertical column at several depths, including the trailing tips.
-  for(let i=0;i<7;i++)for(let j=0;j<5;j++){
-   const x=(i-3)*tank.halfX*.23,z=(j-2)*tank.halfZ*.32
+  const evaluate=(x       ,z       ,sampleIndex       )=>{
    const wall=wallClearance(tank,x,z)
-   if(wall<3)continue
-   for(const level of [.29,.48,.09,.61,-.12]){
+   if(wall<3)return
+   for(const baseLevel of [.29,.48,.09,.61,-.12]){
+    const level=this.index>=4?clamp(baseLevel+.06*Math.sin(this.index*1.7+sampleIndex*.7),-.22,.68):baseLevel
     const y=tank.halfY*level
     let room=wall
     for(let k=0;k<4;k++)room=Math.min(room,hardscapeClearance(h,x,y-2.54*k*this.size,z))
@@ -4777,21 +5072,33 @@ class Victoria{
     let gap=Infinity
     for(const other of previous){
      const [ox,oy,oz]=other.center
-     gap=Math.min(gap,Math.hypot(x-ox,(y-oy)*.44,z-oz)-4*other.scale)
+     const clearance=Math.hypot(x-ox,(y-oy)*.44,z-oz)-3.6*(other.scale+scale)-other.span*.45
+     if(clearance<gap)gap=clearance
     }
-    const span=Math.max(0,Math.min(4.1,tank.halfY-y-3.4*scale,y-h.bottom(x,z)-9.2*scale,
+    const rawSpan=Math.max(0,Math.min(4.1,tank.halfY-y-3.4*scale,y-h.bottom(x,z)-9.2*scale,
      (room-4.55*scale)*1.1))
-    const score=scale*9+span+Math.min(10,gap)*.84+.06*z-.035*Math.abs(x)
+    const span=previous.length?Math.max(0,Math.min(rawSpan,Math.max(Math.min(rawSpan,1.8),gap+rawSpan*.45))):rawSpan
+    const gapScore=gap<0?gap*4.5:Math.min(10,gap)*.95
+    const score=scale*9+span+gapScore+.06*z-.035*Math.abs(x)
     if(score>best){
      best=score;this.center=[x,y,z];this.scale=scale;this.span=span*worldScale
     }
+   }
+  }
+  for(let i=0;i<7;i++)for(let j=0;j<5;j++){
+   evaluate((i-3)*tank.halfX*.23,(j-2)*tank.halfZ*.32,i*5+j)
+  }
+  if(this.index>0){
+   for(let m=0;m<48;m++){
+    const a=m*2.39996+this.index*2.39996,k=.82*Math.sqrt((m+.5)/48)
+    evaluate(tank.halfX*k*Math.cos(a),tank.halfZ*k*Math.sin(a),35+m)
    }
   }
   this.pose()
  }
  tick(){
   this.time+=dt
-  this.phase+=dt*(.57+.057*Math.cos(.78*this.time)+.034*this.index)
+  this.phase+=dt*(.57+.057*Math.cos(.78*this.time)+.045*Math.sin(this.index*1.7))
   this.pose()
  }
          pose(){
@@ -4937,10 +5244,11 @@ class Tima{
   let best=-Infinity
   // Reserve a deeper column below the margin than above the dome.
   for(let j=0;j<54;j++){
-   const a=j*2.39996+this.number*.51,k=.87*Math.sqrt((j+.5)/54)
+   const a=j*2.39996+this.number*2.39996,k=.87*Math.sqrt((j+.5)/54)
    const x=tank.halfX*k*Math.cos(a),z=tank.halfZ*k*Math.sin(a)
    const floor=h.bottom(x,z)
-   for(const f of [.32,.15,.49,.63,-.06]){
+   for(const baseLevel of [.32,.15,.49,.63,-.06]){
+    const f=this.number>=6?clamp(baseLevel+.06*Math.sin(this.number*1.9+j*.7),-.2,.72):baseLevel
     const y=tank.halfY*f
     const room=Math.min(wallClearance(tank,x,z),hardscapeClearance(h,x,y,z),
      hardscapeClearance(h,x,y-4*this.size,z),hardscapeClearance(h,x,y-9*this.size,z))
@@ -4950,11 +5258,14 @@ class Tima{
     let space=9
     for(const other of group){
      const [X,Y,Z]=other.anchor
-     space=Math.min(space,Math.hypot(x-X,.29*(y-Y),z-Z)-other.scale*2.1)
+     const clearance=Math.hypot(x-X,.35*(y-Y),z-Z)-(other.scale+scale)*2.1-other.travel*.45
+     if(clearance<space)space=clearance
     }
-    const score=scale*13+travel+space*.74+.09*z
+    const fittedTravel=group.length?Math.max(0,Math.min(travel,Math.max(Math.min(travel,2),space+travel*.45))):travel
+    const spacingScore=space<0?space*4.5:space*.95
+    const score=scale*13+fittedTravel+spacingScore+.09*z
     if(score>best){
-     best=score;this.anchor=[x,y,z];this.travel=travel*worldScale;this.scale=scale
+     best=score;this.anchor=[x,y,z];this.travel=fittedTravel*worldScale;this.scale=scale
     }
    }
   }
@@ -5373,6 +5684,10 @@ class Turtle{
          cx=0
          altitude=4
          rise=3
+         minY=1
+         maxY=7
+         avoidY=0
+         paceFactor=1
          time=0
 
  constructor(size=1,index=0){
@@ -5383,13 +5698,15 @@ class Turtle{
   this.pose(3)
  }
 
- setHabitat(habitat        ,worldScale=1){
+ setHabitat(habitat        ,worldScale=1,previous                  =[]){
   const tank=habitat.tank??standardTank,s=this.scale
   const radius=Math.min(tank.halfX,tank.halfZ)-6.8*s
   const spare=tank.halfX-tank.halfZ
   const top=tank.halfY-2.55*s-.3
   const target=Math.min(5*s,tank.halfY*.32)
+  const preferredAlt=this.index===0?tank.halfY*.22:tank.halfY*(-.1+((this.index*.618034)%1)*.68)
   this.radius=radius;this.cx=0;this.altitude=top;this.rise=0
+  this.minY=top;this.maxY=top;this.avoidY=0
   let best=-Infinity
   // Try a smaller orbit on either side if wood blocks the full circuit.
   for(const offset of [0,.32,-.32,.58,-.58]){
@@ -5398,22 +5715,51 @@ class Turtle{
    const bands=circuitSwimBands(habitat,x,0,r,r,10.8*s,5.2*s,2.7*s,-tank.halfY*.55,top)
    for(const [low,high] of bands){
     const rise=Math.min(target,(high-low)/2)
-    const score=rise+.09*high-.6*Math.abs(offset)
+    const altitude=clamp(preferredAlt,low+rise,high-rise)
+    let peerBonus=0
+    if(previous.length){
+     let minOrbitGap=Infinity
+     for(const other of previous){
+      const gap=Math.abs(x-other.cx)+Math.abs(r-other.radius)+Math.abs(altitude-other.altitude)*1.5
+      if(gap<minOrbitGap)minOrbitGap=gap
+     }
+     peerBonus=Math.min(8,minOrbitGap)*.35
+    }
+    const score=rise+.09*high-.6*Math.abs(offset)+peerBonus
     if(score<=best)continue
     best=score;this.radius=r;this.cx=x;this.rise=rise
-    this.altitude=clamp(tank.halfY*(.22+.14*this.index),low+rise,high-rise)
+    this.altitude=altitude
+    this.minY=low;this.maxY=high
    }
-   if(best>=target+.09*top)break
+   if(!previous.length&&best>=target+.09*top)break
   }
   this.pose(3*worldScale)
  }
 
- tick(speedScale=1){
+ tick(speedScale=1,peers                  =[]){
   this.time+=dt
+  let targetPace=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const minGap=12*this.scale,vertGap=3.5*this.scale
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const closeness=1-dist/minGap
+    if(dx*fx+dz*fz>0)targetPace=Math.min(targetPace,1-.4*closeness)
+    const dir=Math.abs(dy)>.3?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*2.2*this.scale
+   }
+   targetAvoidY=clamp(targetAvoidY,-3*this.scale,3*this.scale)
+  }
+  this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.0*dt,1.0*dt)
   const glide=Math.pow(.5+.5*Math.cos(.92*this.time+this.index*2),5)
   this.effort=.91-.71*glide
   this.phase=(this.phase+dt*(4.32-2.65*glide))%(2*pi)
-  const speed=3.15-1.55*glide-.26*Math.cos(2*this.phase)
+  const speed=(3.15-1.55*glide-.26*Math.cos(2*this.phase))*this.paceFactor
   this.angle=(this.angle+speedScale*speed*dt/this.radius)%(2*pi)
   this.pose(speed*speedScale)
  }
@@ -5422,7 +5768,7 @@ class Turtle{
   const [h,v]=swimSway(this.time,.24,this.index)
   this.x=this.cx+this.radius*Math.cos(this.angle)
   this.z=this.radius*Math.sin(this.angle)
-  this.y=this.altitude+h*this.rise
+  this.y=clamp(this.altitude+h*this.rise+this.avoidY,this.minY,this.maxY)
   this.yaw=this.angle+pi/2
   this.pitch=clamp(Math.atan2(this.rise*v,speed),-.21,.21)
  }
@@ -5538,52 +5884,104 @@ function sharkPhase(t       ){
 class WhaleShark{
  x=0;y=0;z=0;yaw=0;pitch=0
  scale=whaleSharkScale;phase=0;effort=0;curvature=0
+                  index
          angle=pi/2
          time=0
          radius=1
          cx=0
          level=0
          rise=0
- setHabitat(h        ){
+         minY=-10
+         maxY=10
+         avoidY=0
+         paceFactor=1
+ constructor(index=0){
+  this.index=index
+  this.angle=(pi/2+index*2.39996)%(2*pi)
+  this.time=index*9.7
+  this.phase=sharkPhase(this.time)
+ }
+ setHabitat(h        ,previous                      =[]){
   const tank=h.tank??standardTank
   const half=Math.min(tank.halfX,tank.halfZ)
   const target=Math.min(whaleSharkScale,half/19)
   let best=-Infinity
+  const radiusScales=previous.length?[1,.88,.76]:[1]
   // Compare full circuits, reserving room on both sides for the fins. Offset
   // the route around tall hardscape rather than pinning the shark to the surface.
   for(const shift of [0,.21,-.21,.32,-.32]){
-   const cx=shift*half,radius=Math.min(half-Math.abs(cx)-8*target,half*.63)
-   if(radius<11*target)continue
-   let floor=-tank.halfY
-   for(let i=0;i<96;i++)for(const offset of [-7,0,7]){
-    const a=i*pi/48,r=radius+offset*target
-    floor=Math.max(floor,h.bottom(cx+r*Math.cos(a),r*Math.sin(a)))
+   const cx=shift*half,maxRadius=Math.min(half-Math.abs(cx)-8*target,half*.63)
+   for(const rScale of radiusScales){
+    const radius=maxRadius*rScale
+    if(radius<11*target)continue
+    let floor=-tank.halfY
+    for(let i=0;i<96;i++)for(const offset of [-7,0,7]){
+     const a=i*pi/48,r=radius+offset*target
+     floor=Math.max(floor,h.bottom(cx+r*Math.cos(a),r*Math.sin(a)))
+    }
+    for(const {a,b,radius:width} of h.solids){
+     const r=Math.hypot(a[0]-cx,a[2]),reach=width+Math.hypot(b[0]-a[0],b[2]-a[2])
+     if(Math.abs(r-radius)<reach+7*target)floor=Math.max(floor,Math.max(a[1],b[1])+width)
+    }
+    // Only reduce the displayed size if the dorsal and caudal fins cannot
+    // both clear the obstacles and waterline on a full circuit.
+    const scale=Math.min(target,(tank.halfY-floor-.3)/9.3)
+    const high=tank.halfY-5.1*scale
+    const low=Math.max(floor+4.2*scale,-tank.halfY*.13)
+    const rise=Math.min(4.6,Math.max(.1,(high-low)/2))
+    const bandSlack=Math.max(0,high-low-2*rise)
+    const level=previous.length?
+     low+rise+bandSlack*((this.index*.618034)%1):
+     high-rise-bandSlack*.48
+    let peerBonus=0
+    if(previous.length){
+     let minOrbitGap=Infinity
+     for(const other of previous){
+      const gap=Math.abs(cx-other.cx)+Math.abs(radius-other.radius)+Math.abs(level-other.level)*1.6
+      if(gap<minOrbitGap)minOrbitGap=gap
+     }
+     peerBonus=Math.min(8,minOrbitGap)*.55
+    }
+    const score=Math.min(high-low,9.2)-Math.abs(shift)*2-20*(target-scale)-(1-rScale)*2.2+peerBonus
+    if(score<=best)continue
+    best=score
+    this.scale=scale
+    this.cx=cx
+    this.radius=radius
+    this.curvature=this.scale/radius
+    this.rise=rise
+    this.level=level
+    this.minY=low
+    this.maxY=high
+    this.avoidY=0
+    if(!previous.length&&score>=9.2)break
    }
-   for(const {a,b,radius:width} of h.solids){
-    const r=Math.hypot(a[0]-cx,a[2]),reach=width+Math.hypot(b[0]-a[0],b[2]-a[2])
-    if(Math.abs(r-radius)<reach+7*target)floor=Math.max(floor,Math.max(a[1],b[1])+width)
-   }
-   // Only reduce the displayed size if the dorsal and caudal fins cannot
-   // both clear the obstacles and waterline on a full circuit.
-   const scale=Math.min(target,(tank.halfY-floor-.3)/9.3)
-   const high=tank.halfY-5.1*scale
-   const low=Math.max(floor+4.2*scale,-tank.halfY*.13)
-   const score=Math.min(high-low,9.2)-Math.abs(shift)*2-20*(target-scale)
-   if(score<=best)continue
-   best=score
-   this.scale=scale
-   this.cx=cx
-   this.radius=radius
-   this.curvature=this.scale/radius
-   this.rise=Math.min(4.6,Math.max(.1,(high-low)/2))
-   this.level=high-this.rise-Math.max(0,high-low-2*this.rise)*.48
-   if(score>=9.2)break
+   if(!previous.length&&best>=9.2)break
   }
   this.pose()
  }
- tick(){
+ tick(peers                      =[]){
   this.time+=dt
-  this.angle=(this.angle+dt*this.speed()/this.radius)%(2*pi)
+  let targetPace=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const minGap=26*this.scale,vertGap=7*this.scale
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const ahead=dx*fx+dz*fz
+    const closeness=1-dist/minGap
+    if(ahead>0)targetPace=Math.min(targetPace,1-.45*closeness)
+    const dir=Math.abs(dy)>.5?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*3.5*this.scale
+   }
+   targetAvoidY=clamp(targetAvoidY,-4*this.scale,4*this.scale)
+  }
+  this.paceFactor+=(targetPace-this.paceFactor)*Math.min(1,dt*2.4)
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.1*dt,1.1*dt)
+  this.angle=(this.angle+dt*this.speed()*this.paceFactor/this.radius)%(2*pi)
   this.phase=sharkPhase(this.time)
   this.pose()
  }
@@ -5591,9 +5989,9 @@ class WhaleShark{
          pose(){
   const a=this.angle,t=this.time
   this.x=this.cx+this.radius*Math.cos(a);this.z=this.radius*Math.sin(a)
-  this.y=this.level+this.rise*Math.sin(t*.085)
+  this.y=clamp(this.level+this.rise*Math.sin(t*.085)+this.avoidY,this.minY,this.maxY)
   this.yaw=a+pi/2
-  this.pitch=Math.atan2(.085*this.rise*Math.cos(t*.085),this.speed())*.71
+  this.pitch=Math.atan2(.085*this.rise*Math.cos(t*.085),this.speed()*this.paceFactor)*.71
   this.effort=.83+.11*Math.cos(.33*t)-.19*Math.max(0,Math.sin(.39*t))**6
  }
 }
@@ -5714,21 +6112,37 @@ class Oarfish{
  curvature=0;liftBend=0
  scale=oarfishScale
          time=0
+                  index
          level=0
          rise=0
          span=0
          lane=0
+         cx=0
+ constructor(index=0){
+  this.index=index
+  this.time=index*11.3
+  this.phase=index*2.1
+ }
  setHabitat(h        ){
   const tank=h.tank??standardTank
   this.span=Math.min(7,tank.halfX*.15)
-  this.lane=Math.min(10,tank.halfZ*.25)
+  const baseLane=Math.min(10,tank.halfZ*.25)
+  const maxLane=tank.radius?Math.max(0,tank.radius*.55):tank.halfZ*.65
+  const laneSpread=this.index===0?0:(((this.index*.618034)%1)-.5)*2*maxLane
+  this.lane=this.index===0?baseLane:clamp(laneSpread,-maxLane,maxLane)
+  const maxX=tank.radius?
+   Math.max(0,Math.sqrt(Math.max(0,(tank.radius-11*oarfishScale)**2-this.lane**2))-this.span):
+   Math.max(0,tank.halfX-11*oarfishScale-this.span)
+  this.cx=this.index===0?0:(((this.index*.7548777)%1)-.5)*2*Math.min(maxX,tank.halfX*.35)
   let floor=-tank.halfY
-  for(let x=-this.span-10;x<=this.span+10;x++)
+  for(let x=this.cx-this.span-10;x<=this.cx+this.span+10;x++)
    for(let z=this.lane-6;z<=this.lane+6;z++)floor=Math.max(floor,h.bottom(x,z))
   const room=(tank.halfY-floor)*.5
-  this.level=floor+room
   this.scale=Math.min(oarfishScale,Math.max(.1,(room-1.55)/10.5))
-  this.rise=Math.min(3,room-10.5*this.scale)
+  const spareY=Math.max(0,room-10.5*this.scale)
+  this.rise=Math.min(3,spareY)
+  const levelSlack=Math.max(0,spareY-this.rise)
+  this.level=floor+room+(this.index===0?0:(((this.index*.414214)%1)-.5)*2*levelSlack)
   this.pose()
  }
  tick(){
@@ -5744,7 +6158,7 @@ class Oarfish{
   const ramp=clamp((1.04-Math.abs(offset))/.86,0,1)
   const hover=ramp*ramp*(3-2*ramp)
   const vertical=.117*t-.42
-  this.x=this.span*Math.sin(a)
+  this.x=this.cx+this.span*Math.sin(a)
   this.z=this.lane+.95*Math.sin(depthPhase)
   this.y=this.level+this.rise*Math.sin(vertical)
   this.yaw=Math.atan2(1.9*Math.cos(depthPhase),this.span*forward)
@@ -5877,6 +6291,7 @@ function seaTurtlePhase(time       ){
 class SeaTurtle{
  x=0;y=0;z=0;yaw=0;pitch=0
  scale=seaTurtleScale;phase=0;effort=1;curvature=0
+                  index
          time=0
          a=.33
          rx=1
@@ -5884,29 +6299,73 @@ class SeaTurtle{
          lane=0
          level=0
          rise=1
+         minY=-10
+         maxY=10
+         avoidY=0
          speed=2.4
+
+ constructor(index=0){
+  this.index=index
+  this.time=index*6.4
+  this.a=.33+index*2.39996
+  this.phase=seaTurtlePhase(this.time)
+ }
 
  setHabitat(h        ,withShark=false,withOarfish=false){
   const tank=h.tank??standardTank
   const limit=withShark?Math.max(5,.6*Math.min(tank.halfX,tank.halfZ)-10):29
-  this.rx=Math.min(tank.halfX-6,limit)
+  const orbitScale=this.index===0?1:1-.18*((this.index*.618034)%1)
+  this.rx=Math.min(tank.halfX-6,limit)*orbitScale
   // Keep the flippers behind the upright oarfish, including at the crossing.
-  this.lane=withOarfish?-Math.min(3,tank.halfZ*.1):0
-  this.rz=Math.min(tank.halfZ-6,limit,withOarfish?8:24)
+  const baseLane=withOarfish?-Math.min(3,tank.halfZ*.1):0
+  const maxLaneShift=Math.max(0,tank.halfZ-6-Math.min(tank.halfZ-6,limit,withOarfish?8:24)*.5)
+  const laneSpread=this.index===0?0:(((this.index*.7548777)%1)-.5)*2*Math.min(5,maxLaneShift)
+  this.lane=withOarfish?clamp(baseLane-Math.abs(laneSpread),-tank.halfZ*.45,baseLane):clamp(baseLane+laneSpread,-maxLaneShift,maxLaneShift)
+  this.rz=Math.min(tank.halfZ-6-Math.abs(this.lane),limit,withOarfish?8:24)*orbitScale
   // Reserve the full flipper span over the highest dune on the route.
   let bottom=-tank.halfY
   for(let x=-this.rx-5;x<=this.rx+5;x++)
    for(let z=-this.rz*.5-5;z<=this.rz*.5+5;z++)bottom=Math.max(bottom,h.bottom(x,z+this.lane))
-  this.level=(tank.halfY+bottom)*.5
-  this.rise=Math.max(0,Math.min(10,tank.halfY-this.level-5.3))
+  const low=bottom+5.3,high=tank.halfY-5.3
+  const baseLevel=(tank.halfY+bottom)*.5
+  const baseRise=Math.max(0,Math.min(10,tank.halfY-baseLevel-5.3))
+  if(this.index===0){
+   this.level=baseLevel
+   this.rise=baseRise
+  }else{
+   const span=Math.max(0,high-low)
+   this.rise=Math.max(0,Math.min(baseRise,span*.38))
+   const slack=Math.max(0,span-2*this.rise)
+   this.level=low+this.rise+slack*((this.index*.618034)%1)
+  }
+  this.minY=low
+  this.maxY=Math.max(low,high)
+  this.avoidY=0
   this.pose(0)
  }
 
- tick(){
+ tick(peers                     =[]){
   this.time+=dt
   this.phase=seaTurtlePhase(this.time)
   const thrust=Math.max(0,-Math.cos(this.phase))
-  this.speed+=(2.05+2.2*thrust-this.speed)*dt*1.3
+  let paceFactor=1,targetAvoidY=0
+  if(peers.length>1){
+   const fx=Math.cos(this.yaw),fz=Math.sin(this.yaw)
+   const minGap=11,vertGap=4.5
+   for(const other of peers){
+    if(other===this)continue
+    const dx=other.x-this.x,dy=other.y-this.y,dz=other.z-this.z
+    const dist=Math.hypot(dx,dz)
+    if(dist>=minGap||Math.abs(dy)>=vertGap)continue
+    const closeness=1-dist/minGap
+    if(dx*fx+dz*fz>0)paceFactor=Math.min(paceFactor,1-.4*closeness)
+    const dir=Math.abs(dy)>.4?Math.sign(-dy):(this.index%2?1:-1)
+    targetAvoidY+=dir*closeness*2.4
+   }
+   targetAvoidY=clamp(targetAvoidY,-3.5,3.5)
+  }
+  this.avoidY+=clamp(targetAvoidY-this.avoidY,-1.1*dt,1.1*dt)
+  this.speed+=((2.05+2.2*thrust)*paceFactor-this.speed)*dt*1.3
   this.pose(dt)
  }
 
@@ -5921,7 +6380,7 @@ class SeaTurtle{
   this.curvature=Math.tanh(5*bend)
   this.a+=step*this.speed/tangent
   const t=this.time*.153
-  this.y=this.level+this.rise*Math.sin(t)
+  this.y=clamp(this.level+this.rise*Math.sin(t)+this.avoidY,this.minY,this.maxY)
   this.pitch=Math.atan2(this.rise*.153*Math.cos(t),this.speed)+.032*Math.sin(this.phase)
  }
 }
@@ -6068,19 +6527,31 @@ class GardenEel{
   this.tank=tank
   let best=-Infinity
   const {halfX,halfZ,halfY}=tank
-  const [tx,tz]=[[-.14,.41],[.14,.28],[.36,-.12],[-.38,-.18],[-.45,.48],[.48,.53],
-   [.04,-.36],[-.17,-.06],[.61,.05],[-.61,.1],[.25,.66],[-.28,.7]][this.slot]
+  const baseSlots                  =[[-.14,.41],[.14,.28],[.36,-.12],[-.38,-.18],[-.45,.48],[.48,.53],
+   [.04,-.36],[-.17,-.06],[.61,.05],[-.61,.1],[.25,.66],[-.28,.7]]
+  const ring=Math.floor(this.slot/baseSlots.length)
+  const [bx,bz]=baseSlots[this.slot%baseSlots.length]
+  const tx=ring===0?bx:clamp(bx+.24*Math.cos(this.slot*2.39996),-.72,.72)
+  const tz=ring===0?bz:clamp(bz+.22*Math.sin(this.slot*2.39996),-.52,.72)
+  const phaseX=ring?(this.slot*.7548777)%1:0
+  const phaseZ=ring?(this.slot*.5698403)%1:0
+  const anchorPull=ring===0?.53:.12
   for(let i=0;i<216;i++){
-   const x=halfX*(i?1.56*((i*.618034)%1)-.78:tx)
-   const z=halfZ*(i?1.33*((i*.414214)%1)-.56:tz)
+   const x=halfX*(i?1.56*((i*.618034+phaseX)%1)-.78:tx)
+   const z=halfZ*(i?1.33*((i*.414214+phaseZ)%1)-.56:tz)
    const y=h.bottom(x,z),wall=wallClearance(tank,x,z)
    if(wall<1.6)continue
-   let gap=wall
-   for(const a of neighbors)gap=Math.min(gap,Math.hypot(x-a.x,z-a.z)*.67)
+   let minDistSq=Infinity
+   for(const a of neighbors){
+    const d2=(x-a.x)**2+(z-a.z)**2
+    if(d2<minDistSq)minDistSq=d2
+   }
+   const gap=Math.min(wall,Math.sqrt(minDistSq)*.67)
+   const overlapPenalty=gap<1.2?(1.2-gap)*6:0
    let open=Infinity
    for(const bed of h.beds??[])open=Math.min(open,Math.hypot(x-bed.x,z-bed.z)-bed.radius)
    for(const height of [.28,2,4,6,8,10,12])open=Math.min(open,hardscapeClearance(h,x,y+height,z))
-   const score=2*Math.min(4,gap)+3*Math.min(2,open)-.53*Math.hypot(x-halfX*tx,z-halfZ*tz)
+   const score=2*Math.min(4,gap)-overlapPenalty+3*Math.min(2,open)-anchorPull*Math.hypot(x-halfX*tx,z-halfZ*tz)
    if(score>best){
     best=score
     this.x=x;this.y=y;this.z=z
@@ -6153,9 +6624,9 @@ const individualKinds=featureKinds.filter(kind=>kind!=='cardinal')
 const featureFactories                                                                             ={
  blueAngel:(size,index)=>new BlueAngel(size,index),
  turtle:(size,index)=>new Turtle(size,index),
- oarfish:()=>new Oarfish(),
- seaTurtle:()=>new SeaTurtle(),
- whaleShark:()=>new WhaleShark(),
+ oarfish:(_size,index)=>new Oarfish(index),
+ seaTurtle:(_size,index)=>new SeaTurtle(index),
+ whaleShark:(_size,index)=>new WhaleShark(index),
  spottedEel:(size,index,time)=>new GardenEel(size,index,time,false),
  splendidEel:(size,index,time)=>new GardenEel(size,index,time,true),
  arowana:(size,index)=>new Arowana(Math.random,size,index),
@@ -6190,7 +6661,7 @@ class FeaturePopulation {
  setCount(kind            ,count       ){
   if(kind==='cardinal')return this.cardinals.setCount(count)
   const animals=this.animals[kind]
-  const target=clamp(Math.round(count),0,featureLimit(kind))
+  const target=Math.max(0,Math.round(count))
   if(animals.length>target)animals.length=target
   while(animals.length<target){
    const index=animals.length
@@ -6238,14 +6709,62 @@ class FeaturePopulation {
    animal.setHabitat(this.habitat,previous,this.worldScale)
    return
   }
-  // Scale local excursions at placement, keeping the animation clock in seconds.
-  if(animal instanceof Mendako||animal instanceof MoonJelly||animal instanceof Clione||
-   animal instanceof Arowana||animal instanceof Nishikigoi||animal instanceof Sacabambaspis||animal instanceof Turtle){
-   animal.setHabitat(this.habitat,this.worldScale)
+  if(animal instanceof WhaleShark){
+   const group=this.animals.whaleShark
+   const index=group.indexOf(animal)
+   const previous=group.slice(0,index<0?group.length:index).filter(a=>a instanceof WhaleShark)
+   animal.setHabitat(this.habitat,previous)
    return
   }
-  const first=this.animals.axolotl[0]
-  if(animal instanceof Axolotl&&first instanceof Axolotl&&animal!==first)animal.setHabitat(this.habitat,first)
+  // Scale local excursions at placement, keeping the animation clock in seconds.
+  if(animal instanceof Mendako){
+   const group=this.animals.mendako
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Mendako))
+   return
+  }
+  if(animal instanceof MoonJelly){
+   const group=this.animals.moonJelly
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof MoonJelly))
+   return
+  }
+  if(animal instanceof Clione){
+   const group=this.animals.clione
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Clione))
+   return
+  }
+  if(animal instanceof Arowana){
+   const group=this.animals.arowana
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Arowana))
+   return
+  }
+  if(animal instanceof Nishikigoi){
+   const group=this.animals.nishikigoi
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Nishikigoi))
+   return
+  }
+  if(animal instanceof Sacabambaspis){
+   const group=this.animals.sacabambaspis
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Sacabambaspis))
+   return
+  }
+  if(animal instanceof Turtle){
+   const group=this.animals.turtle
+   const index=group.indexOf(animal)
+   animal.setHabitat(this.habitat,this.worldScale,group.slice(0,index<0?group.length:index).filter(a=>a instanceof Turtle))
+   return
+  }
+  if(animal instanceof Axolotl){
+   const group=this.animals.axolotl
+   const index=group.indexOf(animal)
+   const previous=group.slice(0,index<0?group.length:index).filter(a=>a instanceof Axolotl)
+   animal.setHabitat(this.habitat,previous)
+  }
   else animal.setHabitat(this.habitat)
  }
 
@@ -6274,10 +6793,19 @@ class FeaturePopulation {
  tick(light=1){
   this.elapsed+=dt
   this.cardinals.tick()
-  for(const kind of individualKinds)for(const animal of this.animals[kind]){
-   if(animal instanceof Axolotl)animal.tick(light)
-   else if(animal instanceof Oarfish||animal instanceof SeaTurtle||animal instanceof WhaleShark||animal instanceof GardenEel)animal.tick()
-   else animal.tick(this.worldScale)
+  for(const kind of individualKinds){
+   const group=this.animals[kind]
+   for(const animal of group){
+    if(animal instanceof Axolotl)animal.tick(light)
+    else if(animal instanceof WhaleShark)animal.tick(group                )
+    else if(animal instanceof SeaTurtle)animal.tick(group               )
+    else if(animal instanceof Arowana)animal.tick(this.worldScale,group             )
+    else if(animal instanceof Nishikigoi)animal.tick(this.worldScale,group                )
+    else if(animal instanceof Sacabambaspis)animal.tick(this.worldScale,group                   )
+    else if(animal instanceof Turtle)animal.tick(this.worldScale,group            )
+    else if(animal instanceof Oarfish||animal instanceof GardenEel)animal.tick()
+    else animal.tick(this.worldScale)
+   }
   }
  }
 }
@@ -6287,6 +6815,7 @@ class FeaturePopulation {
 
 
 const shadowStride=6
+const maxShadowAnimals=200
 
 const ledCycleColors=[
  [1,0,0],[0,1,0],[0,0,1],[0,1,1],[1,0,1],[1,1,0],[1,1,1],
@@ -6309,9 +6838,9 @@ class ContactShadows {
          floor=new Float32Array(0)
          bottom=sandHeight
 
- constructor(maxAnimals       ){
+ constructor(maxAnimals=maxShadowAnimals){
   // The smallest supported tile spacing is over 1.4 cm.
-  this.data=new Float32Array(maxAnimals*7*7*6*shadowStride)
+  this.data=new Float32Array(Math.max(1,maxAnimals)*7*7*6*shadowStride)
   this.setBottom()
  }
 
@@ -6347,6 +6876,8 @@ class ContactShadows {
   const ix1=clamp(Math.ceil((x+extent+halfX)/tileX),0,columns)
   const iz0=clamp(Math.floor((z-extent+halfZ)/tileZ),0,rows)
   const iz1=clamp(Math.ceil((z+extent+halfZ)/tileZ),0,rows)
+  const needed=(ix1-ix0)*(iz1-iz0)*6*shadowStride
+  if(needed<=0||this.cursor+needed>this.data.length)return
   const c=Math.cos(yaw),s=Math.sin(yaw)
   const vertex=(i       ,j       )=>{
    const px=i*tileX-halfX,pz=j*tileZ-halfZ
@@ -6539,6 +7070,7 @@ class AirBubbles {
 
 
 const settingsKey='aqua-garden-3d-v1'
+const bootGuardKey='aqua-garden-3d-v1-boot'
 const settingsVersion=1
 const defaultSwim={...defaults,size:100}
 const schoolForceLimits=[1,200]
@@ -6568,11 +7100,15 @@ function defaultSettings(){
 
 
 
+
 function record(value        )                       {
  return value!==null&&typeof value==='object'&&!Array.isArray(value)?value                          :{}
 }
 function settingNumber(value        ,min       ,max       ,fallback       ,integer=false){
  return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max&&(!integer||Number.isInteger(value))?value:fallback
+}
+function settingCount(value        ,fallback       ){
+ return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:fallback
 }
 
 function readSettings(storage                    =()=>localStorage)         {
@@ -6609,12 +7145,12 @@ function readSettings(storage                    =()=>localStorage)         {
   if(typeof aeration.running==='boolean')result.aeration.running=aeration.running
   result.aeration.flow=settingNumber(aeration.flow,0,100,result.aeration.flow,true)
   const counts=record(raw.counts),water=record(raw.water),swim=record(raw.swim)
-  result.counts.tetra=settingNumber(counts.tetra,0,maxCount,result.counts.tetra,true)
+  result.counts.tetra=settingCount(counts.tetra,result.counts.tetra)
   for(const species of featureKinds){
-   result.counts[species]=settingNumber(counts[species],0,featureLimit(species),0,true)
+   result.counts[species]=settingCount(counts[species],0)
   }
   for(const species of bottomKinds){
-   result.counts[species]=settingNumber(counts[species],0,bottomSpecies[species].max,result.counts[species],true)
+   result.counts[species]=settingCount(counts[species],result.counts[species])
   }
   for(const key of Object.keys(result.water)                               ){
    const value=water[key]
@@ -6639,10 +7175,24 @@ function saveSettings(settings         ,storage                    =()=>localSto
  }
 }
 
+function beginBootGuard(storage                     =()=>localStorage)        {
+ try{
+  const store=storage()
+  const crashedBefore=store.getItem(bootGuardKey)!==null
+  store.setItem(bootGuardKey,'1')
+  return crashedBefore
+ }catch{
+  return false
+ }
+}
 
-
-
-
+function completeBootGuard(storage                     =()=>localStorage){
+ try{
+  storage().removeItem(bootGuardKey)
+ }catch{
+  // Ignore when storage is unavailable.
+ }
+}
 const speciesOrder=[
  'tetra',
  'cardinal',
@@ -6671,12 +7221,6 @@ const speciesOrder=[
 
 
 
-function speciesMax(kind            ){
- if(kind==='tetra')return maxCount
- if(kind==='cory'||kind==='shrimp'||kind==='blueCory')return bottomSpecies[kind].max
- return featureLimit(kind)
-}
-
 class SpeciesList {
           active              =[]
 
@@ -6698,18 +7242,18 @@ class SpeciesList {
   return speciesOrder.filter(kind=>counts[kind]<=0)
  }
 
- canIncrement(kind            ,counts                        ){
-  return counts[kind]<speciesMax(kind)
+ canIncrement(_kind            ,_counts                        ){
+  return true
  }
 
  nextCount(kind            ,delta       ,counts                        ){
-  return clamp(Math.round(counts[kind]+delta),0,speciesMax(kind))
+  return Math.max(0,Math.round(counts[kind]+delta))
  }
 
  addTarget(kind            ,counts                        ){
   if(counts[kind]>0)return counts[kind]
   if(!this.active.includes(kind))this.active.push(kind)
-  return Math.min(1,speciesMax(kind))
+  return 1
  }
 }
 
@@ -6845,7 +7389,8 @@ float marinePath(){
 // The diffuse response rolls off above nominal light. Keep highlights separate
 // so increasing ambient light cannot spread a blue sheen over the animal.
 vec3 inWater(vec3 pigment,vec3 highlight,float response){
- if(layer!=28&&layer!=42&&layer!=46&&layer!=50&&layer!=52)return inWater(pigment,1.);
+ bool tetra=layer==2||layer==26;
+ if(!tetra&&layer!=28&&layer!=42&&layer!=46&&layer!=50&&layer!=52)return inWater(pigment,1.);
  if(camera.w<.5)return pigment+highlight;
  float ambient=min(water.y,1.);
  float excess=1.-exp(-max(water.y-1.,0.));
@@ -6854,7 +7399,7 @@ vec3 inWater(vec3 pigment,vec3 highlight,float response){
  vec3 led=ledIllumination(pigment);
  lit=addLight(lit,led*(min(ledLight.a,1.)+response*max(0.,ledLight.a-1.)));
  // Use a shorter optical path for the unscaled animals in the small tank.
- float path=marinePath()*((layer==28||layer==50)?.42:1.);
+ float path=marinePath()*((tetra||layer==28||layer==50)?.42:1.);
  vec3 transmission=exp(-path*vec3(.012,.006,.0038));
  vec3 scatter=vec3(.028,.185,.244)*(ambient+.25*excess)+led*.18*min(ledLight.a,1.);
  return lit*transmission+scatter*(1.-exp(-.006*path));
@@ -8074,6 +8619,14 @@ vec3 blueCoryColor(out float alpha){
  float shine=pow(max(0.,dot(N,normalize(L+V))),31.);
  return c*(.65+.41*light)+vec3(.105,.126,.124)*shine;
 }
+// Structural blue stays visible at grazing angles. Only the cyan flash
+// and the weaker reflection from surrounding scales follow the viewer.
+void tetraStripe(inout vec3 pigment,out vec3 highlight,float band,float facing,float diffuse,float sheen){
+ vec3 blue=vec3(.018,.39,.84)*(.87+.13*diffuse);
+ pigment=mix(pigment,blue,band);
+ vec3 flash=vec3(.063,.55,.13)*pow(clamp(facing,0.,1.),2.6);
+ highlight=mix(vec3(.052,.073,.08)*sheen,flash,band);
+}
 void main(){
  if(layer==53||layer==51||layer==49||layer==3||layer==8||layer==9||layer==27){color=vec4(.58,1.,.94,1.);return;}
  vec3 c=vec3(0.);
@@ -8090,7 +8643,7 @@ void main(){
   c=blueCoryColor(alpha);
  }else if(layer==26){
   vec3 N=normalize(normal),V=normalize(view),L=normalize(vec3(.24,.81,.55));
-  causticWeight=.12;
+  causticWeight=.055;
   if(m<.5){
    // Staggered arcs give each scale a rolled edge. Fade out subpixel relief.
    float row=detailUV.y*34.;
@@ -8111,16 +8664,17 @@ void main(){
     smoothstep(.08,.55,side+max(0.,.63-r.x)*.38);
    float sheen=pow(max(0.,dot(N,normalize(V+L))),35.);
    float flash=pow(max(0.,dot(N,V)),2.);
-   vec3 silver=mix(vec3(.90,.86,.73),vec3(.34,.42,.375),smoothstep(-.17,.24,r.y));
-   c=mix(silver,mix(vec3(.68,.098,.027),vec3(1.,.235,.052),flash),red);
-   c*=.62+.52*max(0.,dot(N,L));
+   vec3 silver=mix(vec3(.79,.75,.65),vec3(.29,.36,.33),smoothstep(-.17,.24,r.y));
+   vec3 crimson=mix(vec3(.68,.098,.027),vec3(.96,.2125,.0485),flash);
+   float diffuse=max(0.,dot(N,L));
+   c=mix(silver*(.60+.37*diffuse),crimson*(.61+.445*diffuse),red);
    float dorsal=smoothstep(.10,.29,r.y);
-   float scatter=.08+.19*pow(max(0.,1.-clamp(dot(N,V),0.,1.)),2.);
+   float scatter=.04+.09*pow(1.-clamp(dot(N,V),0.,1.),2.);
    c+=dorsal*scatter*vec3(.59,.79,.75);
-   vec3 iridescence=mix(vec3(.015,.20,.85),vec3(.032,.985,1.04),flash*flash);
-   float glimmer=.91+.16*noise(detailUV*vec2(137.,69.))*flakes+.09*rim;
-   c=mix(c,iridescence*glimmer*(.85+.21*max(0.,dot(N,L))),band);
-   c=c*(1.-.22*gill-.49*lip-.09*rim)+(.19*sheen+.055*rim)*vec3(.76,.94,1.);
+   tetraStripe(c,highlight,band,dot(N,V),diffuse,sheen);
+   c*=1.-.22*gill-.49*lip-.09*rim;
+   highlight*=1.+band*flakes*.13*(noise(detailUV*vec2(137.,69.))-.5);
+   highlight+=.027*rim*vec3(.76,.94,1.);
   }else if(m<1.5){
    vec2 iris=detailUV*2.-1.;
    float radius=length(iris);
@@ -8189,18 +8743,18 @@ void main(){
   }
  }else{
   vec3 N=normalize(normal),V=normalize(view),L=normalize(vec3(.32,.86,.54));
-  float d=max(0.,dot(N,L)),shine=pow(max(0.,dot(N,normalize(V+L))),26.);
+  causticWeight=.055;
   float x=r.x;
   if(m<.5){
    vec4 texel=texture(tetraColorMap,detailUV);
    vec3 map=texture(tetraNormalMap,detailUV).rgb*2.-1.;
    N=mappedNormal(N,detailUV,vec3(.82*map.xy,map.z));
-   d=max(0.,dot(N,L));
-   shine=pow(max(0.,dot(N,normalize(V+L))),26.);
-   c=texel.rgb*(.59+.56*d)+shine*vec3(.13,.19,.20);
-   float stripe=clamp((texel.a-.25)/.70,0.,1.);
-   float flash=pow(max(0.,dot(N,V)),3.8);
-   c=mix(c,mix(vec3(.025,.24,.80),vec3(.14,.98,1.18),flash)*(.71+.36*d),stripe*.94);
+   float diffuse=max(0.,dot(N,L));
+   float shine=pow(max(0.,dot(N,normalize(V+L))),26.);
+   float red=smoothstep(.10,.38,texel.r-max(texel.g,texel.b));
+   c=texel.rgb*(.56+.36*diffuse+red*(.015+.10*diffuse));
+   float stripe=clamp((texel.a-.22)/.66,0.,1.);
+   tetraStripe(c,highlight,stripe,dot(N,V),diffuse,shine);
   }else if(m<1.5){
    c=wetEye(baseColor,N,V,detailUV,L);
   }else{
@@ -8210,7 +8764,8 @@ void main(){
   }
  }
  if(water.z>.5&&causticWeight>0.)c*=1.+causticWeight*caustic(worldPoint);
- color=vec4(inWater(c,highlight,.26),alpha);
+ float response=(layer==2||layer==26)?.16:.26;
+ color=vec4(inWater(c,highlight,response),alpha);
 }`,
   },
   largeFish:{
@@ -9240,6 +9795,17 @@ async function acquireWebGL2Context()                                           
 }
 async function run(gl                       ,decodedTextures                   ,initialDiagnostic=''){
  const preferences=readSettings(),p=defaultSwim
+ const crashedBefore=beginBootGuard()
+ let bootGuardTriggered=false
+ if(crashedBefore){
+  const fallbackCounts=defaultSettings().counts
+  const changed=speciesOrder.some(kind=>preferences.counts[kind]!==fallbackCounts[kind])
+  if(changed){
+   preferences.counts={...fallbackCounts}
+   saveSettings(preferences)
+   bootGuardTriggered=true
+  }
+ }
  const initialMarine=oceanKinds.some(k=>preferences.counts[k]>0)
  let scene=makeAquascape(initialMarine?'seabed':preferences.theme,preferences.seed,tankBounds(preferences.tank),preferences.density,initialMarine)
  let tank=scene.habitat.tank
@@ -9302,7 +9868,8 @@ async function run(gl                       ,decodedTextures                   ,
  let aerator=makeAerator(scene.habitat)
  const bubbles=new AirBubbles(aerator.source)
  const bubbleQuad=new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1])
- const instances=new Float32Array(maxCount*instanceStride)
+ let tetraCapacity=Math.max(64,preferences.counts.tetra)
+ let instances=new Float32Array(tetraCapacity*instanceStride)
  const bottomModels=kinds.map(kind=>kind==='blueCory'?makeBlueCory():makeBottomModel(kind))
  const arowanaModel=makeArowana()
  const sacabambaspisModel=makeSacabambaspis()
@@ -9316,7 +9883,7 @@ async function run(gl                       ,decodedTextures                   ,
  const axolotlModel=makeAxolotl()
  const mendakoModel=makeMendako()
  const moonModel=makeMoonJelly()
- const shadows=new ContactShadows(maxCount+kinds.reduce((n,k)=>n+bottomSpecies[k].max,0)+3*featureLimit('axolotl')+2*maxFeatureCount)
+ const shadows=new ContactShadows(maxShadowAnimals)
  shadows.setBottom(scene.habitat.bottom,tank)
 
 
@@ -9331,7 +9898,9 @@ async function run(gl                       ,decodedTextures                   ,
   gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
   return vao
  }
+ const maxInstanceBufferBytes=256*1024*1024
  function creatureGeometry(mesh                                                                                                   ,capacity       ,stride       ,extraPose=0){
+  const initialCapacity=Math.max(1,capacity)
   const vao=geometry(mesh.vertices)
   attribute(0,3,stride,0);attribute(1,3,stride,3)
   attribute(2,1,stride,6);attribute(3,2,stride,7)
@@ -9342,7 +9911,7 @@ async function run(gl                       ,decodedTextures                   ,
    attribute(7,3,stride,14);attribute(8,3,stride,17)
   }
   const poseStride=bottomInstanceStride+extraPose
-  const data=new Float32Array(capacity*poseStride)
+  const data=new Float32Array(initialCapacity*poseStride)
   const buffer=gl.createBuffer(),edges=gl.createBuffer()
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
   gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.DYNAMIC_DRAW)
@@ -9367,7 +9936,7 @@ async function run(gl                       ,decodedTextures                   ,
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,distant)
    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.distantFaces,gl.STATIC_DRAW)
   }
-  return {distant,distantCount:mesh.distantFaces?.length??0,vao,data,buffer,poseStride,drawCount:mesh.faces?.length??mesh.vertices.length/stride,edges:mesh.lines.length,
+  return {distant,distantCount:mesh.distantFaces?.length??0,vao,data,capacity:initialCapacity,buffer,poseStride,drawCount:mesh.faces?.length??mesh.vertices.length/stride,edges:mesh.lines.length,
    triangles,wireBuffer:edges,indexCount:mesh.faces?.length??0,
    indexType:mesh.lines instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT}
  }
@@ -9439,9 +10008,9 @@ async function run(gl                       ,decodedTextures                   ,
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.lines,gl.STATIC_DRAW)
   const bottomMeshes=kinds.map((kind,i)=>{
    const mesh=bottomModels[i]
-   return {...creatureGeometry(mesh,bottomSpecies[kind].max,mesh.stride),opaqueCount:mesh.opaqueCount}
+   return {...creatureGeometry(mesh,Math.max(16,preferences.counts[kind]),mesh.stride),opaqueCount:mesh.opaqueCount}
   })
-  const arowanaMesh=creatureGeometry(arowanaModel,maxFeatureCount,arowanaVertexStride,1)
+  const arowanaMesh=creatureGeometry(arowanaModel,Math.max(8,preferences.counts.arowana),arowanaVertexStride,1)
   // Allocate the detailed shark only on first display, once per WebGL context.
   let sharkMesh
   let seaMesh
@@ -9449,43 +10018,43 @@ async function run(gl                       ,decodedTextures                   ,
   let angel
   function createAngelMesh(){
    const model=makeBlueAngel()
-   return {mesh:creatureGeometry(model,featureLimit('blueAngel'),indexedStride,2),opaque:model.opaqueCount,layer:50}
+   return {mesh:creatureGeometry(model,Math.max(8,preferences.counts.blueAngel),indexedStride,2),opaque:model.opaqueCount,layer:50}
   }
   function createOarfishMesh(){
    const model=makeOarfish()
-   return {mesh:creatureGeometry(model,featureLimit('oarfish'),indexedStride),opaque:model.opaqueCount,layer:52}
+   return {mesh:creatureGeometry(model,Math.max(4,preferences.counts.oarfish),indexedStride),opaque:model.opaqueCount,layer:52}
   }
   let oar
   const featureMeshes={
    get oarfish(){return oar??=createOarfishMesh()},
    get blueAngel(){return angel??=createAngelMesh()},
    get seaTurtle(){
-    seaMesh??=creatureGeometry(makeSeaTurtle(),featureLimit('seaTurtle'),indexedStride,1)
+    seaMesh??=creatureGeometry(makeSeaTurtle(),Math.max(4,preferences.counts.seaTurtle),indexedStride,1)
     return {mesh:seaMesh,opaque:seaMesh.drawCount,layer:46}
    },
    get turtle(){
-    turtleMesh??=creatureGeometry(makeTurtle(),featureLimit('turtle'),indexedStride)
+    turtleMesh??=creatureGeometry(makeTurtle(),Math.max(4,preferences.counts.turtle),indexedStride)
     return {mesh:turtleMesh,opaque:turtleMesh.drawCount,layer:44}
    },
    get whaleShark(){
-    sharkMesh??=creatureGeometry(makeWhaleShark(),featureLimit('whaleShark'),indexedStride,1)
+    sharkMesh??=creatureGeometry(makeWhaleShark(),Math.max(4,preferences.counts.whaleShark),indexedStride,1)
     return {mesh:sharkMesh,opaque:sharkMesh.drawCount,layer:42}
    },
-   spottedEel:{mesh:creatureGeometry(spottedModel,maxFeatureCount,eelStride),opaque:spottedModel.opaqueCount,layer:38},
-   splendidEel:{mesh:creatureGeometry(splendidModel,maxFeatureCount,eelStride),opaque:splendidModel.opaqueCount,layer:40},
-   axolotl:{mesh:creatureGeometry(axolotlModel,featureLimit('axolotl'),axolotlStride,9),opaque:axolotlModel.opaqueCount,layer:30},
-   mendako:{mesh:creatureGeometry(mendakoModel,featureLimit('mendako'),mendakoStride),opaque:mendakoModel.opaqueCount,layer:28},
-   cardinal:{mesh:creatureGeometry(cardinalModel,featureLimit('cardinal'),cardinalVertexStride),opaque:cardinalModel.opaqueCount,layer:26},
+   spottedEel:{mesh:creatureGeometry(spottedModel,Math.max(8,preferences.counts.spottedEel),eelStride),opaque:spottedModel.opaqueCount,layer:38},
+   splendidEel:{mesh:creatureGeometry(splendidModel,Math.max(8,preferences.counts.splendidEel),eelStride),opaque:splendidModel.opaqueCount,layer:40},
+   axolotl:{mesh:creatureGeometry(axolotlModel,Math.max(4,preferences.counts.axolotl),axolotlStride,9),opaque:axolotlModel.opaqueCount,layer:30},
+   mendako:{mesh:creatureGeometry(mendakoModel,Math.max(4,preferences.counts.mendako),mendakoStride),opaque:mendakoModel.opaqueCount,layer:28},
+   cardinal:{mesh:creatureGeometry(cardinalModel,Math.max(32,preferences.counts.cardinal),cardinalVertexStride),opaque:cardinalModel.opaqueCount,layer:26},
    arowana:{mesh:arowanaMesh,opaque:arowanaModel.opaqueCount,layer:11},
-   sacabambaspis:{mesh:creatureGeometry(sacabambaspisModel,maxFeatureCount,sacabambaspisVertexStride),
+   sacabambaspis:{mesh:creatureGeometry(sacabambaspisModel,Math.max(8,preferences.counts.sacabambaspis),sacabambaspisVertexStride),
     opaque:sacabambaspisModel.opaqueCount,layer:13},
-   nishikigoi:{mesh:creatureGeometry(koiModel,maxFeatureCount,nishikigoiVertexStride),opaque:koiModel.opaqueCount,layer:22},
-   clione:{mesh:creatureGeometry(clioneModel,maxFeatureCount,clioneVertexStride),opaque:clioneModel.opaqueCount,layer:24},
+   nishikigoi:{mesh:creatureGeometry(koiModel,Math.max(8,preferences.counts.nishikigoi),nishikigoiVertexStride),opaque:koiModel.opaqueCount,layer:22},
+   clione:{mesh:creatureGeometry(clioneModel,Math.max(8,preferences.counts.clione),clioneVertexStride),opaque:clioneModel.opaqueCount,layer:24},
   }
-  const timaMesh=creatureGeometry(timaModel,featureLimit('tima'),timaStride)
-  const victoriaMesh=creatureGeometry(victoriaModel,featureLimit('victoria'),victoriaStride)
-  const combMesh=creatureGeometry(combModel,featureLimit('combJelly'),combJellyStride)
-  const moonMesh=creatureGeometry(moonModel,maxFeatureCount,moonJellyVertexStride)
+  const timaMesh=creatureGeometry(timaModel,Math.max(8,preferences.counts.tima),timaStride)
+  const victoriaMesh=creatureGeometry(victoriaModel,Math.max(8,preferences.counts.victoria),victoriaStride)
+  const combMesh=creatureGeometry(combModel,Math.max(8,preferences.counts.combJelly),combJellyStride)
+  const moonMesh=creatureGeometry(moonModel,Math.max(8,preferences.counts.moonJelly),moonJellyVertexStride)
   const shadowVao=gl.createVertexArray(),shadowBuffer=gl.createBuffer()
   gl.bindVertexArray(shadowVao)
   gl.bindBuffer(gl.ARRAY_BUFFER,shadowBuffer)
@@ -9517,8 +10086,76 @@ async function run(gl                       ,decodedTextures                   ,
   }
   if(prog.layer)gl.uniform1i(prog.layer,materialLayer)
  }
+ function nextBufferCapacity(current       ,required       ){
+  let next=Math.max(1,current)
+  while(next<required){
+   if(next>Number.MAX_SAFE_INTEGER/2)return Infinity
+   next*=2
+  }
+  return next
+ }
+ function ensureCreatureCapacity(mesh                                    ,required       ){
+  if(required<=mesh.capacity)return true
+  const next=nextBufferCapacity(mesh.capacity,required)
+  const byteLength=next*mesh.poseStride*4
+  if(!Number.isFinite(byteLength)||byteLength>maxInstanceBufferBytes)return false
+  try{
+   const nextData=new Float32Array(next*mesh.poseStride)
+   if(gpuReady&&!gl.isContextLost()){
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer)
+    gl.bufferData(gl.ARRAY_BUFFER,nextData.byteLength,gl.DYNAMIC_DRAW)
+    if(gl.getError()===gl.OUT_OF_MEMORY){
+     gl.bufferData(gl.ARRAY_BUFFER,mesh.data.byteLength,gl.DYNAMIC_DRAW)
+     return false
+    }
+   }
+   mesh.data=nextData
+   mesh.capacity=next
+   return true
+  }catch{
+   return false
+  }
+ }
+ function ensureTetraCapacity(required       ){
+  if(required<=tetraCapacity)return true
+  const next=nextBufferCapacity(tetraCapacity,required)
+  const byteLength=next*instanceStride*4
+  if(!Number.isFinite(byteLength)||byteLength>maxInstanceBufferBytes)return false
+  try{
+   const nextData=new Float32Array(next*instanceStride)
+   if(gpu&&gpuReady&&!gl.isContextLost()){
+    gl.bindBuffer(gl.ARRAY_BUFFER,gpu.instanceBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER,nextData.byteLength,gl.DYNAMIC_DRAW)
+    if(gl.getError()===gl.OUT_OF_MEMORY){
+     gl.bufferData(gl.ARRAY_BUFFER,instances.byteLength,gl.DYNAMIC_DRAW)
+     return false
+    }
+   }
+   instances=nextData
+   tetraCapacity=next
+   return true
+  }catch{
+   return false
+  }
+ }
+ function ensureSpeciesCapacity(kind            ,required       ){
+  if(required<=0)return true
+  if(kind==='tetra')return ensureTetraCapacity(required)
+  if(!gpu)return required*bottomInstanceStride*4<=maxInstanceBufferBytes
+  if(kind==='cory'||kind==='shrimp'||kind==='blueCory'){
+   return ensureCreatureCapacity(gpu.bottomMeshes[kinds.indexOf(kind)],required)
+  }
+  if(kind==='tima')return ensureCreatureCapacity(gpu.timaMesh,required)
+  if(kind==='victoria')return ensureCreatureCapacity(gpu.victoriaMesh,required)
+  if(kind==='combJelly')return ensureCreatureCapacity(gpu.combMesh,required)
+  if(kind==='moonJelly')return ensureCreatureCapacity(gpu.moonMesh,required)
+  return ensureCreatureCapacity(gpu.featureMeshes[kind].mesh,required)
+ }
  function uploadCreaturePoses(mesh                                    ,animals                        ){
-  for(let j=0;j<animals.length;j++){
+  if(!animals.length)return 0
+  ensureCreatureCapacity(mesh,animals.length)
+  const count=Math.min(animals.length,mesh.capacity)
+  for(let j=0;j<count;j++){
    const a=animals[j],offset=j*mesh.poseStride
    mesh.data[offset]=a.x
    mesh.data[offset+1]=a.y
@@ -9545,24 +10182,40 @@ async function run(gl                       ,decodedTextures                   ,
   }
   gl.bindVertexArray(mesh.vao)
   gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer)
-  gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh.data,0,animals.length*mesh.poseStride)
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh.data,0,count*mesh.poseStride)
+  return count
  }
  const oarFrames=new Float32Array(4*(oarSegments+1))
+ function uploadOarFrames(a             ){
+  if(activeProgram?.oarFrames){
+   gl.uniform4fv(activeProgram.oarFrames,oarSpine(oarFrames,a.phase,a.effort,a.curvature??0,a.liftBend??0))
+  }
+ }
  // Both passes count indices for indexed meshes and vertices for flat meshes.
  function drawCreatures(mesh                                    ,animals                        ,materialLayer       ,wire        ,drawCount=mesh.drawCount,distant=false){
   if(!animals.length)return
-  uploadCreaturePoses(mesh,animals)
-  useLayer(materialLayer)
-  // A single oarfish shares the same spine in the opaque and membrane passes.
-  if((materialLayer===52||materialLayer===53)&&activeProgram?.oarFrames){
-   const a=animals[0]
-   gl.uniform4fv(activeProgram.oarFrames,oarSpine(oarFrames,a.phase,a.effort,a.curvature??0,a.liftBend??0))
+  // Oarfish spine deformation is passed via uniform, so draw each individual separately.
+  if(materialLayer===52||materialLayer===53){
+   useLayer(materialLayer)
+   const coarse=distant&&mesh.distant
+   for(const a of animals){
+    if(!uploadCreaturePoses(mesh,[a]))continue
+    uploadOarFrames(a)
+    if(mesh.triangles)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wire?mesh.wireBuffer:coarse||mesh.triangles)
+    if(wire)gl.drawElementsInstanced(gl.LINES,mesh.edges,mesh.indexType,0,1)
+    else if(mesh.triangles)gl.drawElementsInstanced(gl.TRIANGLES,coarse?mesh.distantCount:drawCount,gl.UNSIGNED_SHORT,0,1)
+    else gl.drawArraysInstanced(gl.TRIANGLES,0,drawCount,1)
+   }
+   return
   }
+  const count=uploadCreaturePoses(mesh,animals)
+  if(!count)return
+  useLayer(materialLayer)
   const coarse=distant&&mesh.distant
   if(mesh.triangles)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wire?mesh.wireBuffer:coarse||mesh.triangles)
-  if(wire)gl.drawElementsInstanced(gl.LINES,mesh.edges,mesh.indexType,0,animals.length)
-  else if(mesh.triangles)gl.drawElementsInstanced(gl.TRIANGLES,coarse?mesh.distantCount:drawCount,gl.UNSIGNED_SHORT,0,animals.length)
-  else gl.drawArraysInstanced(gl.TRIANGLES,0,drawCount,animals.length)
+  if(wire)gl.drawElementsInstanced(gl.LINES,mesh.edges,mesh.indexType,0,count)
+  else if(mesh.triangles)gl.drawElementsInstanced(gl.TRIANGLES,coarse?mesh.distantCount:drawCount,gl.UNSIGNED_SHORT,0,count)
+  else gl.drawArraysInstanced(gl.TRIANGLES,0,drawCount,count)
  }
 
  function drawTranslucent(mesh                                    ,first       ,count       ,materialLayer       ){
@@ -9773,6 +10426,33 @@ async function run(gl                       ,decodedTextures                   ,
  updateLayoutControls()
  const modeSelect=document.querySelector                   ('#swim-mode')
  function play(value        ){paused=!value;get('pause').textContent=paused?'▶　再開':'Ⅱ　停止'}
+ const noticeEl=document.getElementById('notice')
+ const noticeTextEl=document.getElementById('notice-text')
+ const noticeCloseEl=document.getElementById('notice-close')
+
+ let activeNoticeSource                  =null
+ let lowFpsWarningActive=false,lowFpsDismissed=false
+ let lowFpsStreak=0,recoverFpsStreak=0
+ let bootGuardCompleted=false,bootStableFrames=0
+ let restoredFromOverload=false
+ function showNotice(message       ,source             ,severity               ='warn'){
+  activeNoticeSource=source
+  noticeTextEl.textContent=message
+  noticeEl.classList.toggle('error',severity==='error')
+  noticeEl.hidden=false
+ }
+ function hideNotice(){
+  noticeEl.hidden=true
+  noticeEl.classList.remove('error')
+  activeNoticeSource=null
+ }
+ noticeCloseEl.onclick=()=>{
+  if(activeNoticeSource==='lowFps')lowFpsDismissed=true
+  hideNotice()
+ }
+ if(bootGuardTriggered){
+  showNotice('前回の起動が正常に完了しなかったため、魚の数を初期値にリセットしました。','system','warn')
+ }
 
 
 
@@ -9846,19 +10526,63 @@ async function run(gl                       ,decodedTextures                   ,
  const speciesListEl=document.querySelector                  ('#species-list')
  const speciesEmptyEl=document.querySelector                      ('#species-empty')
  const speciesClearButton=document.querySelector                   ('#species-clear')
- function applySpeciesCount(kind            ,targetCount       ){
-  let actual=0
+ function setSpeciesPopulation(kind            ,targetCount       ){
+  const clamped=Math.max(0,Math.round(targetCount))
   if(kind==='tetra'){
-   school.setCount(targetCount)
-   actual=school.fish.length
-   preferences.counts.tetra=actual
-  }else if(kind==='cory'||kind==='shrimp'||kind==='blueCory'){
-   bottom.setCount(kind,targetCount)
-   actual=bottom.animals[kind].length
-   preferences.counts[kind]=actual
-  }else{
-   const wasMarine=hasMarine()
-   actual=features.setCount(kind,targetCount)
+   school.setCount(clamped)
+   return school.fish.length
+  }
+  if(kind==='cory'||kind==='shrimp'||kind==='blueCory'){
+   bottom.setCount(kind,clamped)
+   return bottom.animals[kind].length
+  }
+  return features.setCount(kind,clamped)
+ }
+ function resetCountsToDefaults(){
+  const defaults=defaultSettings().counts
+  const wasMarine=hasMarine()
+  school.setCount(defaults.tetra)
+  preferences.counts.tetra=school.fish.length
+  for(const kind of kinds){
+   bottom.setCount(kind,defaults[kind])
+   preferences.counts[kind]=bottom.animals[kind].length
+  }
+  for(const kind of featureKinds){
+   preferences.counts[kind]=features.setCount(kind,defaults[kind])
+  }
+  if(wasMarine!==hasMarine()){
+   const scale=hasMarine()?marineScale:1
+   bottom.setScale(scale)
+   features.setScale(scale)
+   changeLayout(preferences.theme,preferences.seed,preferences.tank,preferences.density,true)
+  }
+  speciesList.sync(preferences.counts)
+  if(observeView&&!preferences.counts[observeView])home()
+  else updateInfo()
+  syncSpeciesUi()
+  saveSettings(preferences)
+ }
+ let repeatTimer=0
+ function stopRepeat(){
+  if(repeatTimer){clearTimeout(repeatTimer);repeatTimer=0}
+ }
+ window.addEventListener('blur',stopRepeat)
+ window.addEventListener('pointerup',stopRepeat)
+ window.addEventListener('pointercancel',stopRepeat)
+ function applySpeciesCount(kind            ,targetCount       ){
+  const prev=preferences.counts[kind]
+  const next=Number.isFinite(targetCount)?Math.max(0,Math.round(targetCount)):prev
+  if(next===prev)return prev
+  if(next>prev&&!ensureSpeciesCapacity(kind,next)){
+   stopRepeat()
+   showNotice(speciesCatalog[kind].label+'のバッファ確保に失敗したため、これ以上追加できませんでした。','system','error')
+   syncSpeciesUi()
+   return prev
+  }
+  let actual=prev
+  const wasMarine=hasMarine()
+  try{
+   actual=setSpeciesPopulation(kind,next)
    preferences.counts[kind]=actual
    if(wasMarine!==hasMarine()){
     const scale=hasMarine()?marineScale:1
@@ -9868,19 +10592,48 @@ async function run(gl                       ,decodedTextures                   ,
     changeLayout(preferences.theme,preferences.seed,preferences.tank,preferences.density,true)
    }
    if(kind==='victoria')updateInfo()
+  }catch{
+   stopRepeat()
+   try{
+    actual=setSpeciesPopulation(kind,prev)
+   }catch{
+    actual=prev
+   }
+   preferences.counts[kind]=actual
+   showNotice(speciesCatalog[kind].label+'の追加中にメモリまたは処理エラーが発生したため、元の数に戻しました。','system','error')
   }
   speciesList.sync(preferences.counts)
-  if(!actual&&observeView===kind)home()
+  if(!actual){
+   stopRepeat()
+   if(observeView===kind)home()
+  }
   syncSpeciesUi()
   saveSettings(preferences)
   return actual
+ }
+ function startRepeat(kind            ,dir     ){
+  stopRepeat()
+  const started=performance.now()
+  const step=()=>{
+   if(preferences.counts[kind]<=0&&dir<0){stopRepeat();return}
+   const elapsed=performance.now()-started
+   const magnitude=elapsed>=5000?10:elapsed>=3000?5:1
+   const before=preferences.counts[kind]
+   const after=applySpeciesCount(kind,speciesList.nextCount(kind,dir*magnitude,preferences.counts))
+   if(after===before||after<=0){stopRepeat();return}
+   const delay=elapsed>=1500?60:120
+   repeatTimer=window.setTimeout(step,delay)
+  }
+  const before=preferences.counts[kind]
+  const after=applySpeciesCount(kind,speciesList.nextCount(kind,dir,preferences.counts))
+  if(after===before||after<=0)return
+  repeatTimer=window.setTimeout(step,400)
  }
  function createSpeciesRow(kind            )           {
   const label=speciesCatalog[kind].label
   const item=document.createElement('li')
   item.className='species-item'
   item.dataset.species=kind
-  item.dataset.max=String(speciesMax(kind))
   const name=document.createElement('span')
   name.className='species-name'
   name.textContent=label
@@ -9898,17 +10651,38 @@ async function run(gl                       ,decodedTextures                   ,
   dec.className='species-dec'
   dec.dataset.species=kind
   dec.textContent='−'
-  dec.onclick=()=>applySpeciesCount(kind,speciesList.nextCount(kind,-1,preferences.counts))
-  const count=document.createElement('output')
+  dec.onpointerdown=e=>{if(e.button===0){e.preventDefault();startRepeat(kind,-1)}}
+  dec.onpointerleave=stopRepeat
+  dec.onclick=e=>{if(e.detail===0)applySpeciesCount(kind,speciesList.nextCount(kind,-1,preferences.counts))}
+  const count=document.createElement('input')
+  count.type='number'
+  count.min='0'
+  count.step='1'
+  count.inputMode='numeric'
   count.className='species-count'
   count.dataset.species=kind
   count.setAttribute('aria-label',label+'の数')
+  const commitInput=()=>{
+   const raw=count.value.trim()
+   if(!raw){count.value=String(preferences.counts[kind]);return}
+   const parsed=Number(raw)
+   if(!Number.isFinite(parsed)||parsed<0){count.value=String(preferences.counts[kind]);return}
+   applySpeciesCount(kind,Math.round(parsed))
+  }
+  count.onchange=commitInput
+  count.onblur=commitInput
+  count.onkeydown=e=>{
+   if(e.key==='Enter'){e.preventDefault();commitInput();count.blur()}
+   else if(e.key==='Escape'){count.value=String(preferences.counts[kind]);count.blur()}
+  }
   const inc=document.createElement('button')
   inc.type='button'
   inc.className='species-inc'
   inc.dataset.species=kind
   inc.textContent='+'
-  inc.onclick=()=>applySpeciesCount(kind,speciesList.nextCount(kind,1,preferences.counts))
+  inc.onpointerdown=e=>{if(e.button===0){e.preventDefault();startRepeat(kind,1)}}
+  inc.onpointerleave=stopRepeat
+  inc.onclick=e=>{if(e.detail===0)applySpeciesCount(kind,speciesList.nextCount(kind,1,preferences.counts))}
   stepper.append(dec,count,inc)
   actions.append(view,stepper)
   item.append(name,actions)
@@ -9944,14 +10718,13 @@ async function run(gl                       ,decodedTextures                   ,
     speciesRows.set(kind,row)
     speciesListEl.append(row.item)
    }
-   const current=preferences.counts[kind],max=speciesMax(kind),label=speciesCatalog[kind].label
-   row.count.value=String(current)
+   const current=preferences.counts[kind],label=speciesCatalog[kind].label
+   if(document.activeElement!==row.count)row.count.value=String(current)
    row.dec.setAttribute('aria-label',current<=1?label+'を0にして一覧から削除':label+'を1匹減らす')
-   row.dec.title=current<=1?'0にして一覧から削除':label+'を減らす'
-   const atMax=!speciesList.canIncrement(kind,preferences.counts)
-   row.inc.disabled=atMax
-   row.inc.setAttribute('aria-label',atMax?label+'は最大数に達しています':label+'を1匹増やす')
-   row.inc.title=atMax?'最大数 ('+max+'匹) に達しています':label+'を増やす（最大 '+max+'匹）'
+   row.dec.title=current<=1?'0にして一覧から削除（長押しで連続減少）':label+'を減らす（長押しで連続減少）'
+   row.inc.disabled=false
+   row.inc.setAttribute('aria-label',label+'を1匹増やす')
+   row.inc.title=label+'を増やす（長押しで連続増加）'
    syncObserveButton(kind,row.view)
   }
   speciesEmptyEl.hidden=speciesList.active.length>0
@@ -10248,7 +11021,8 @@ async function run(gl                       ,decodedTextures                   ,
   if(!paused&&!document.hidden){
    acc+=delta
    if(schooling)waterTime+=delta
-   while(acc>=dt){
+   let steps=0
+   while(acc>=dt&&steps<3){
     if(schooling){
      school.tick(p,fishScale);bottom.tick()
      if(showAir)bubbles.tick(flow)
@@ -10259,7 +11033,9 @@ async function run(gl                       ,decodedTextures                   ,
      if(soloSpecies==='oarfish'||soloSpecies==='blueAngel'||soloSpecies==='seaTurtle'||soloSpecies==='turtle'||soloSpecies==='whaleShark'||soloSpecies==='mendako'||soloSpecies==='combJelly'||soloSpecies==='victoria'||soloSpecies==='tima')soloDriftTime+=dt*p.hz/defaultSwim.hz
     }
     acc-=dt
+    steps++
    }
+   if(acc>=dt)acc=0
   }
   const targetAmbient=ambient.enabled?ambient.brightness/100:0
   ambientLevel+=clamp(targetAmbient-ambientLevel,-delta*4.5,delta*4.5)
@@ -10391,19 +11167,22 @@ async function run(gl                       ,decodedTextures                   ,
   if(schooling&&wire)drawCreatures(gpu.combMesh,features.animals.combJelly,33,true)
   if(schooling&&wire)drawCreatures(gpu.moonMesh,moons,21,true)
   const tetraCount=schooling?school.fish.length:soloSpecies==='tetra'?1:0
+  let drawnTetra=0
   if(tetraCount){
+   ensureTetraCapacity(tetraCount)
+   drawnTetra=Math.min(tetraCount,tetraCapacity)
    if(schooling){
     // Sort translucent fins by camera-space depth after drawing all opaque bodies.
     const ordered=school.fish.slice().sort(farToNear)
-    ordered.forEach((fish,i)=>writeFishPose(instances,i*instanceStride,fish,p.amp,fish.sizeFactor*fishScale))
+    for(let i=0;i<drawnTetra;i++)writeFishPose(instances,i*instanceStride,ordered[i],p.amp,ordered[i].sizeFactor*fishScale)
    }else writeFishPose(instances,0,f,p.amp,fishScale)
    gl.bindVertexArray(gpu.fishVao)
    gl.bindBuffer(gl.ARRAY_BUFFER,gpu.instanceBuffer)
-   gl.bufferSubData(gl.ARRAY_BUFFER,0,instances,0,tetraCount*instanceStride)
+   gl.bufferSubData(gl.ARRAY_BUFFER,0,instances,0,drawnTetra*instanceStride)
    useLayer(wire?3:2)
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,wire?gpu.lines:gpu.faces)
-   if(wire)gl.drawElementsInstanced(gl.LINES,model.lines.length,gl.UNSIGNED_SHORT,0,tetraCount)
-   else gl.drawElementsInstanced(gl.TRIANGLES,model.opaque,gl.UNSIGNED_SHORT,0,tetraCount)
+   if(wire)gl.drawElementsInstanced(gl.LINES,model.lines.length,gl.UNSIGNED_SHORT,0,drawnTetra)
+   else gl.drawElementsInstanced(gl.TRIANGLES,model.opaque,gl.UNSIGNED_SHORT,0,drawnTetra)
   }
   if(showAir){
    gl.bindVertexArray(gpu.aeratorVao)
@@ -10429,16 +11208,26 @@ async function run(gl                       ,decodedTextures                   ,
    if(schooling){
     for(const [i,kind] of kinds.entries()){
      const mesh=gpu.bottomMeshes[i]
-     drawTranslucent(mesh,mesh.opaqueCount,bottom.animals[kind].length,bottomLayer(i))
+     drawTranslucent(mesh,mesh.opaqueCount,Math.min(bottom.animals[kind].length,mesh.capacity),bottomLayer(i))
     }
-    if(tetraCount){
+    if(drawnTetra){
      gl.bindVertexArray(gpu.fishVao)
      useLayer(2)
-     gl.drawElementsInstanced(gl.TRIANGLES,model.faces.length-model.opaque,gl.UNSIGNED_SHORT,model.opaque*2,tetraCount)
+     gl.drawElementsInstanced(gl.TRIANGLES,model.faces.length-model.opaque,gl.UNSIGNED_SHORT,model.opaque*2,drawnTetra)
     }
     for(const kind of meshFeatureKinds)if(preferences.counts[kind]){
      const fish=gpu.featureMeshes[kind]
-     drawTranslucent(fish.mesh,fish.opaque,features.animals[kind].length,fish.layer)
+     if(kind==='oarfish'){
+      const sorted=features.animals.oarfish.slice().sort(farToNear)
+      useLayer(fish.layer)
+      for(const a of sorted){
+       if(!uploadCreaturePoses(fish.mesh,[a]))continue
+       uploadOarFrames(a)
+       drawTranslucent(fish.mesh,fish.opaque,1,fish.layer)
+      }
+     }else{
+      drawTranslucent(fish.mesh,fish.opaque,Math.min(features.animals[kind].length,fish.mesh.capacity),fish.layer)
+     }
     }
     for(const jelly of moons.concat(features.animals.combJelly,features.animals.victoria,features.animals.tima).sort(farToNear)){
      if(jelly instanceof Tima)drawLayeredJelly(jelly,'tima')
@@ -10492,7 +11281,47 @@ async function run(gl                       ,decodedTextures                   ,
    gl.depthMask(true)
   }
   frames++
-  if(now-stamp>=600){fps=Math.round(frames*1000/(now-stamp));stamp=now;frames=0}
+  if(!bootGuardCompleted){
+   bootStableFrames++
+   if(bootStableFrames>=10){
+    bootGuardCompleted=true
+    completeBootGuard()
+   }
+  }
+  if(now-stamp>=600){
+   fps=Math.round(frames*1000/(now-stamp));stamp=now;frames=0
+   if(!paused&&!document.hidden){
+    if(fps<15){
+     lowFpsStreak++
+     recoverFpsStreak=0
+     if(lowFpsStreak>=5&&!lowFpsDismissed){
+      lowFpsWarningActive=true
+      if(activeNoticeSource===null||activeNoticeSource==='lowFps'){
+       showNotice(`フレームレートが低下しています（現在 ${fps} FPS）。魚の数を減らすと改善する場合があります。`,'lowFps','warn')
+      }
+     }else if(lowFpsWarningActive&&activeNoticeSource==='lowFps'){
+      noticeTextEl.textContent=`フレームレートが低下しています（現在 ${fps} FPS）。魚の数を減らすと改善する場合があります。`
+     }
+    }else if(fps>=20){
+     lowFpsStreak=0
+     if(lowFpsWarningActive||lowFpsDismissed){
+      recoverFpsStreak++
+      if(recoverFpsStreak>=3){
+       lowFpsWarningActive=false
+       lowFpsDismissed=false
+       recoverFpsStreak=0
+       if(activeNoticeSource==='lowFps')hideNotice()
+      }
+     }
+    }else{
+     lowFpsStreak=0
+     recoverFpsStreak=0
+    }
+   }else{
+    lowFpsStreak=0
+    recoverFpsStreak=0
+   }
+  }
   const total=school.fish.length+kinds.reduce((n,k)=>n+bottom.animals[k].length,0)+
    featureKinds.reduce((sum,kind)=>sum+features.animals[kind].length,0)
   get('status').textContent=(schooling?(paused?'停止中 · ':'群泳 · ')+total+' 匹':paused?'停止中':(f.mode===2?route.options[f.segment].text+' · ':'')+f.state)+(get('fps').checked?'　'+fps+' FPS':'')
@@ -10500,10 +11329,17 @@ async function run(gl                       ,decodedTextures                   ,
  }
  canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
+  stopRepeat()
   gpuReady=false
   gpu=null
   activeProgram=null
   if(rafId){cancelAnimationFrame(rafId);rafId=0}
+  const total=school.fish.length+kinds.reduce((n,k)=>n+bottom.animals[k].length,0)+
+   featureKinds.reduce((sum,kind)=>sum+features.animals[kind].length,0)
+  if(total>100){
+   resetCountsToDefaults()
+   restoredFromOverload=true
+  }
   get('failure').hidden=false
   get('failure').textContent='WebGL コンテキストが一時的に失われました。復帰を待っています…'
   console.warn('WebGL context lost')
@@ -10513,6 +11349,10 @@ async function run(gl                       ,decodedTextures                   ,
    gpu=initGpu()
    gpuReady=true
    get('failure').hidden=true
+   if(restoredFromOverload){
+    restoredFromOverload=false
+    showNotice('負荷が高すぎたため、魚の数を初期値にリセットして復帰しました。','system','warn')
+   }
    last=performance.now();acc=0
    scheduleFrame()
   }catch(e){
