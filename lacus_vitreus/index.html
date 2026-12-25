@@ -5298,25 +5298,28 @@ class IndexedSurface{
  constructor(buildDistant=false){
   this.buildDistant=buildDistant
  }
- grid(material       ,rows       ,sides       ,point                                  ){
+ grid(material       ,rows       ,sides       ,point                                  ,rowDetail                          ){
   const data=this.vertices
-  for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
-   const u=i/rows,v=j/sides,k=data.length/indexedStride
-   const [x,y,z]=point(u,v),h=.0001
-   const a=point(Math.max(0,u-h),v),b=point(Math.min(1,u+h),v)
-   const c=point(u,Math.max(0,v-h)),d=point(u,Math.min(1,v+h))
-   const [ax,ay,az]=b.map((p,l)=>p-a[l]),[bx,by,bz]=d.map((p,l)=>p-c[l])
-   const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,r=Math.hypot(nx,ny,nz)||1
-   data.push(x,y,z,nx/r,ny/r,nz/r,material,u,v,0,0,0)
-   if(i&&j){
-    const prev=k-sides-1
-    this.faces.push(prev-1,k-1,k,prev-1,k,prev)
-    this.lines.push(k-1,k,prev,k)
-    // A second index list reuses every other ring and angular sample.
-    // Preserve the final row and column even for odd subdivision counts.
-    if(this.buildDistant&&(i%2===0||i===rows)&&(j%2===0||j===sides)){
-     const back=k-(sides+1)*(i%2?1:2),left=j%2?1:2
-     this.distant.push(back-left,k-left,k,back-left,k,back)
+  for(let i=0;i<=rows;i++){
+   const detail=rowDetail?.(i/rows)??[0,0,0]
+   for(let j=0;j<=sides;j++){
+    const u=i/rows,v=j/sides,k=data.length/indexedStride
+    const [x,y,z]=point(u,v),h=.0001
+    const a=point(Math.max(0,u-h),v),b=point(Math.min(1,u+h),v)
+    const c=point(u,Math.max(0,v-h)),d=point(u,Math.min(1,v+h))
+    const [ax,ay,az]=b.map((p,l)=>p-a[l]),[bx,by,bz]=d.map((p,l)=>p-c[l])
+    const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,r=Math.hypot(nx,ny,nz)||1
+    data.push(x,y,z,nx/r,ny/r,nz/r,material,u,v,detail[0],detail[1],detail[2])
+    if(i&&j){
+     const prev=k-sides-1
+     this.faces.push(prev-1,k-1,k,prev-1,k,prev)
+     this.lines.push(k-1,k,prev,k)
+     // A second index list reuses every other ring and angular sample.
+     // Preserve the final row and column even for odd subdivision counts.
+     if(this.buildDistant&&(i%2===0||i===rows)&&(j%2===0||j===sides)){
+      const back=k-(sides+1)*(i%2?1:2),left=j%2?1:2
+      this.distant.push(back-left,k-left,k,back-left,k,back)
+     }
     }
    }
   }
@@ -5327,6 +5330,229 @@ class IndexedSurface{
   if(vertexCount>65535)throw Error('Surface index overflow')
   return {vertices:new Float32Array(this.vertices),distantFaces:this.buildDistant?new Uint16Array(this.distant):undefined,
    faces:new Uint16Array(this.faces),lines:new Uint16Array(this.lines),opaqueCount:this.indexCount}
+ }
+}
+
+
+
+// Keep head and arms at their original scale; the collar stays at x=-1.
+const fireflySquidScale=.5
+const squidMantleSpan=7*.75
+const squidTentacleReach=6
+const fireflySquidLength=(squidTentacleReach-1+squidMantleSpan)*fireflySquidScale
+const fireflySquidCenter=(squidMantleSpan-1-squidTentacleReach)/2
+const squidArmRoot=-2.60
+function makeFireflySquid(){
+ const mesh=new IndexedSurface()
+ const {sin,cos}=Math
+ function smooth(x       ){
+  const t=clamp(x,0,1)
+  return t*t*(3-2*t)
+ }
+ // The widest cross-sections lie 27–31% of the way from the collar.
+ // Ease the extra fullness to zero at both ends.
+ const fullness=(t       )=>1+.07*smooth(t/.27)*smooth((1-t)/.69)
+ const radius=(u       )=>(.83+.225*sin(pi*u))*(1-.999*u**2.1)**.8*fullness(u)
+ // A tapered inner mass leaves a clear margin inside the mantle.
+ mesh.grid(8,48,32,(u,v)=>{
+  const t=.025+.69*u,a=2*pi*v
+  const w=radius(t)*(.74-.27*u)*(.001+sin(pi*u))**.44
+  return [squidMantleSpan*t-1,.085-.16*u+w*cos(a),.77*w*sin(a)]
+ })
+ const head                                            =[-1.56,-.03,0,1.17,.765,.716]
+ // One continuous surface from the mantle rim through the head to
+ // the arm crown. Keep the eye sockets on the original ellipsoid.
+ const lip=(t       )=>.032*Math.exp(-((t-.016)**2)/.00017)
+ const collar=radius(0)*(1+lip(0))
+ const eyeEdge=-2.41
+ const edgeRadius=Math.sqrt(1-((eyeEdge-head[0])/head[3])**2)
+ const edgeSlope=(head[0]-eyeEdge)/(head[3]**2*edgeRadius)
+ // Close the neck inside the translucent mantle, sharing the boundary ring.
+ mesh.grid(1,12,64,(u,v)=>{
+  const a=2*pi*v,w=collar*Math.sqrt(1-.9999*(1-u)**2)
+  return [-1+.32*(1-u),w*cos(a),.86*w*sin(a)]
+ })
+ mesh.grid(1,96,64,(u,v)=>{
+  const x=-1-2.09*u,a=2*pi*v
+  // Continue the head profile at the same slope beyond the eyes,
+  // easing into the narrower crown before rounding off between the arms.
+  const reach=Math.max(0,eyeEdge-x)
+  const taper=Math.sqrt(1-.9999*clamp((-x-2.68)/.41,0,1)**2)
+  const section=x>=eyeEdge?Math.sqrt(1-((x-head[0])/head[3])**2):
+   (edgeRadius-.115*(1-Math.exp(-edgeSlope*reach/.115)))*taper
+  const neck=smooth((x+1.44)/.44)
+  const height=section*head[4]*(1-neck)+neck*collar
+  const width=section*head[5]*(1-neck)+neck*.86*collar
+  const funnel=.09*Math.max(0,-cos(a))**12*smooth((x+1.9)/.42)*(1-neck)
+  return [x,head[1]*(1-neck)+height*cos(a)-funnel,width*sin(a)]
+ })
+ for(const side of [-1,1]){
+  // Project both rings onto the head ellipsoid. Iris and pupil share
+  // one corneal dome and meet at the same radius without a step.
+  for(const part of [2,3]){
+   mesh.grid(part,part===2?20:12,64,(u,v)=>{
+    const t=part===2?.44+.56*u:.0001+.4399*u
+    const angle=side*2*pi*v
+    const x=-1.93+.474*t*cos(angle),y=-.025+.49*t*sin(angle)
+    const z=head[5]*Math.sqrt(1-((x-head[0])/head[3])**2-((y-head[1])/head[4])**2)
+    const dome=.008+.074*(1-t*t)**1.5
+    return [x,y,side*(z+dome)]
+   })
+  }
+  // Four paired arms, plus a slender pair of feeding tentacles with clubs.
+  for(let i=0;i<5;i++){
+   const tentacle=i===4,angle=[.43,1.22,1.99,2.8,2.42][i]
+   const length=[4.48,4.92,4.79,5.16,squidTentacleReach][i]+squidArmRoot
+   const armRadius=(u       )=>{
+    const bulb=i===3?.064*Math.exp(-((u-.90)**2)/.007):0
+    const width=tentacle?.074+.091*Math.exp(-((u-.91)**2)/.003):.165*(1-.9*u)+bulb
+    return width*Math.sqrt(1-Math.max(0,(u-.96)/.04001)**2)
+   }
+   mesh.grid(i===3?5:i===2?7:4,72,16,(u,v)=>{
+    // Start inside the crown, then fan out clear of the eye rims.
+    const spread=smooth(u/.34)
+    const reach=.245+spread*(.245+.155*u-.16*u*u+.105*sin(4.4*u+i)+.13*u*u*cos(2*i))
+    const curl=u*u*sin(4.9*u+.7*i+.32*side)
+    const w=armRadius(u)
+    return [squidArmRoot-length*u,reach*cos(angle)-.03-.03*spread+(i===0?.44*u*u:i===3?-.19*u:0)+.12*curl+w*cos(2*pi*v),
+     side*(reach*sin(angle)+(tentacle?.33*u:0)+.07*curl)+w*sin(2*pi*v)]
+   },u=>[length,side*armRadius(u),1.61*i+.57*side])
+  }
+ }
+ const opaqueCount=mesh.indexCount
+ for(const side of [-1,1]){
+  mesh.grid(6,48,16,(u,v)=>{
+   const t=.4+.599*u,x=squidMantleSpan*t-1
+   // Rhomboidal fins span the posterior 60% of the mantle.
+   const span=.001+1.58*Math.min((u/.46)**.64,((1-u)/.54)**.87)
+   return [x,.12*radius(t)+.08*span*v*v,side*(.56*radius(t)+span*v)]
+  })
+ }
+ // Slight dorsal ridge, rolled collar and a soft transition into the pointed tip.
+ mesh.grid(0,88,64,(u,v)=>{
+  const a=2*pi*v,t=1-u
+  const w=radius(t)*(1+lip(t)+.025*Math.cos(2*a)*sin(pi*t))
+  const ridge=.044*Math.max(0,cos(a))**18*sin(pi*t)*fullness(t)
+  return [squidMantleSpan*t-1,w*cos(a)+ridge,.86*w*sin(a)]
+ })
+ return {...mesh.finish(),opaqueCount}
+}
+
+
+
+
+
+class FireflySquid{
+ x=0;y=0;z=0;yaw=0;pitch=0;phase=0;effort=0
+ frontBend=0;rearBend=0
+ scale
+         index
+         time=0
+         leg=0
+         wait=0
+         spanX=0
+         spanZ=0
+         level=0
+         rise=0
+         targetX=0
+         targetZ=0
+         speed=0
+         lastTurn=0
+ constructor(size       ,index       ){
+  this.scale=size*fireflySquidScale
+  this.index=index
+  this.phase=index*3.74
+ }
+ setHabitat(h        ){
+  const tank=h.tank??standardTank
+  const margin=6.5*this.scale
+  this.spanX=tank.halfX-margin
+  this.spanZ=tank.halfZ-margin
+  const i=this.index
+  // Keep starts and destinations inside an ellipse inscribed in either tank.
+  const radius=.12+.64*((i*.618034)%1)
+  this.x=this.spanX*radius*Math.sin(i*2.4)
+  this.z=this.spanZ*radius*Math.cos(i*2.4)
+  let floor=-tank.halfY
+  for(let j=-4;j<=4;j++)for(let k=-4;k<=4;k++){
+   if(j*j+k*k<=16)floor=Math.max(floor,h.bottom(j*this.spanX/4,k*this.spanZ/4))
+  }
+  const room=Math.max(0,tank.halfY-floor-2*margin)
+  this.level=floor+margin+room*(.33+.34*((i*.754878)%1))
+  this.rise=Math.min(4.6,.23*room)
+  this.y=this.level+this.rise*Math.sin(this.time*.34+i*2.3)
+  this.speed=0
+  this.lastTurn=0
+  this.frontBend=this.rearBend=0
+  this.effort=0
+  this.chooseTarget([])
+  this.yaw=Math.atan2(this.targetZ-this.z,this.targetX-this.x)
+ }
+         chooseTarget(group                        ){
+  // Alternate short excursions and crossings, with no preferred turn direction.
+  const seed=++this.leg+this.index*7.31
+  this.wait=1.2+1.05*(1+Math.sin(seed*4.13))
+  let bestScore=-Infinity
+  for(let j=0;j<8;j++){
+   const a=seed*2.17+2.35*Math.sin(3.7*seed)+j*2.4
+   const radius=(.49+.34*Math.cos(seed*1.67+j))*Math.min(1,Math.min(this.spanX,this.spanZ)/(16*this.scale))
+   const dx=this.spanX*radius*Math.cos(a)-this.x,dz=this.spanZ*radius*Math.sin(a)-this.z
+   const distance=Math.hypot(dx,dz)
+   // A target inside the turning circle can lead to endless circling.
+   // If all candidates are occupied, retain the most distant fallback.
+   const fraction=Math.min(1,(15+6*Math.sin(seed*2.8))*this.scale/Math.max(.001,distance))
+   const x=this.x+dx*fraction,z=this.z+dz*fraction
+   const clear=distance>7*this.scale&&!group.some(other=>other!==this&&
+    Math.hypot(other.x-x,other.z-z,other.y-this.y)<5*(other.scale+this.scale))
+   // Avoid consecutive tight turns in the same direction.
+   const angle=wrap(Math.atan2(dz,dx)-this.yaw)
+   const repeat=Math.abs(this.lastTurn)>1&&angle*this.lastTurn>0
+   const score=clear?(repeat?1:2):Math.min(1,distance/(7*this.scale))
+   if(score>bestScore){
+    bestScore=score
+    this.targetX=x
+    this.targetZ=z
+   }
+   if(clear&&!repeat)break
+  }
+  this.lastTurn=wrap(Math.atan2(this.targetZ-this.z,this.targetX-this.x)-this.yaw)
+ }
+ tick(group                        =[]){
+  this.time+=dt
+  this.phase+=dt*(3.6+.32*Math.sin(this.index))
+  this.wait-=dt
+  const dx=this.targetX-this.x,dz=this.targetZ-this.z
+  const distance=Math.hypot(dx,dz)
+  // Coast to rest without turning. Once moving, bound yaw by the
+  // distance travelled so even a reversal follows a forward arc.
+  const error=wrap(Math.atan2(dz,dx)-this.yaw)
+  const depart=clamp(-this.wait*1.6,0,1)
+  const straight=clamp(1-Math.abs(error),0,1)
+  const drive=depart*straight*clamp(distance/(4*this.scale),0,1)
+  // Send the drive envelope to the shader so the arm tips can lag the jet.
+  const steering=depart*(1-straight)
+  this.effort=drive+.64*steering
+  const pulse=(.5+.5*Math.sin(this.phase))**4
+  // Keep the jet active through a tight turn, with the same mean speed
+  // over a full cycle (mean of the fourth-power pulse is 35/128).
+  const turnSpeed=Math.min(3.2*this.scale,.20*Math.min(this.spanX,this.spanZ))
+  const desired=turnSpeed*steering*(1+.85*(pulse-35/128))+this.scale*drive*(1.55+9*pulse)
+  this.speed+=(desired-this.speed)*dt*4
+  const step=this.speed*dt
+  const turnRadius=Math.min(3*this.scale,.19*Math.min(this.spanX,this.spanZ))
+  const maxRate=1.12
+  const maxTurn=Math.min(maxRate*dt,step/turnRadius)*depart
+  const turn=clamp(error*2.6*dt,-maxTurn,maxTurn)
+  this.x+=step*Math.cos(this.yaw+turn*.5)
+  this.z+=step*Math.sin(this.yaw+turn*.5)
+  this.yaw+=turn
+  // The leading fins and bank respond before the trailing arms.
+  this.frontBend+=(turn/(maxRate*dt)-this.frontBend)*dt*9
+  this.rearBend+=(this.frontBend-this.rearBend)*dt*5
+  const b=this.time*.34+this.index*2.3
+  this.y=this.level+this.rise*Math.sin(b)
+  this.pitch=.31*Math.cos(b)+.09*Math.sin(this.phase*.5)
+  if(distance<1.5*this.scale&&this.wait<=0)this.chooseTarget(group)
  }
 }
 
@@ -6695,7 +6921,8 @@ class GardenEel{
 
 
 
-const meshFeatureKinds=['arowana','sacabambaspis','nishikigoi','clione','cardinal','mendako','axolotl','spottedEel','splendidEel','whaleShark','turtle','seaTurtle','oarfish','blueAngel']
+
+const meshFeatureKinds=['arowana','sacabambaspis','nishikigoi','clione','fireflySquid','cardinal','mendako','axolotl','spottedEel','splendidEel','whaleShark','turtle','seaTurtle','oarfish','blueAngel']
 const oceanKinds=['whaleShark','seaTurtle','oarfish']
 const featureKinds=[...meshFeatureKinds,'moonJelly','combJelly','victoria','tima']
 const maxFeatureCount=6
@@ -6724,6 +6951,7 @@ const featureFactories                                                          
  nishikigoi:(size,index)=>new Nishikigoi(size,index),
  axolotl:(size,index)=>new Axolotl(size,index),
  mendako:(size,index)=>new Mendako(size,index),
+ fireflySquid:(size,index)=>new FireflySquid(size,index),
  clione:(size,index)=>new Clione(size,index),
 }
 
@@ -6741,7 +6969,7 @@ class FeaturePopulation {
   this.habitat=habitat
   this.random=random
   this.cardinals=new CardinalSchool(habitat,random)
-  this.animals={blueAngel:[],arowana:[],sacabambaspis:[],moonJelly:[],nishikigoi:[],clione:[],cardinal:this.cardinals.fish,mendako:[],axolotl:[],combJelly:[],victoria:[],tima:[],spottedEel:[],splendidEel:[],whaleShark:[],seaTurtle:[],oarfish:[],turtle:[]}
+  this.animals={blueAngel:[],arowana:[],sacabambaspis:[],moonJelly:[],nishikigoi:[],clione:[],fireflySquid:[],cardinal:this.cardinals.fish,mendako:[],axolotl:[],combJelly:[],victoria:[],tima:[],spottedEel:[],splendidEel:[],whaleShark:[],seaTurtle:[],oarfish:[],turtle:[]}
  }
 
  setCount(kind            ,count       ){
@@ -6889,6 +7117,7 @@ class FeaturePopulation {
     else if(animal instanceof Nishikigoi)animal.tick(this.worldScale,group                )
     else if(animal instanceof Sacabambaspis)animal.tick(this.worldScale,group                   )
     else if(animal instanceof Turtle)animal.tick(this.worldScale,group            )
+    else if(animal instanceof FireflySquid)animal.tick(group                  )
     else if(animal instanceof Oarfish||animal instanceof GardenEel)animal.tick()
     else animal.tick(this.worldScale)
    }
@@ -7170,7 +7399,7 @@ function defaultSettings(){
  return {
   version:settingsVersion,generator:layoutVersion,
   theme:defaultTheme         ,seed:defaultSeed,density:defaultDensity,
-  counts:{tetra:initialCount,blueAngel:0,blueCory:Number(bottomSpecies.blueCory.initial),cory:Number(bottomSpecies.cory.initial),shrimp:Number(bottomSpecies.shrimp.initial),arowana:0,sacabambaspis:0,moonJelly:0,nishikigoi:0,clione:0,cardinal:0,mendako:0,axolotl:0,combJelly:0,victoria:0,tima:0,spottedEel:0,splendidEel:0,whaleShark:0,turtle:0,seaTurtle:0,oarfish:0},
+  counts:{tetra:initialCount,blueAngel:0,blueCory:Number(bottomSpecies.blueCory.initial),cory:Number(bottomSpecies.cory.initial),shrimp:Number(bottomSpecies.shrimp.initial),arowana:0,sacabambaspis:0,moonJelly:0,nishikigoi:0,clione:0,fireflySquid:0,cardinal:0,mendako:0,axolotl:0,combJelly:0,victoria:0,tima:0,spottedEel:0,splendidEel:0,whaleShark:0,turtle:0,seaTurtle:0,oarfish:0},
   tank:{...tankDefaults},
   centering:{enabled:false,strength:100},
   attraction:{enabled:false,strength:100},
@@ -7295,6 +7524,7 @@ const speciesOrder=[
  'moonJelly',
  'nishikigoi',
  'clione',
+ 'fireflySquid',
  'mendako',
  'axolotl',
  'combJelly',
@@ -7347,12 +7577,13 @@ class SpeciesList {
 
 
 
+
 const shaderProgramNames=['scene','smallFish','largeFish','softBody','combJelly','victoria','tima','gardenEel','whaleShark']
 
 
 function programForLayer(materialLayer       )                  {
  if(materialLayer===2||materialLayer===3||(materialLayer>=6&&materialLayer<=9)||
-  materialLayer===26||materialLayer===27||materialLayer===48||materialLayer===49||(materialLayer>=50&&materialLayer<=53))return 'smallFish'
+  materialLayer===26||materialLayer===27||materialLayer===48||materialLayer===49||(materialLayer>=50&&materialLayer<=55))return 'smallFish'
  if(materialLayer===11||materialLayer===12||materialLayer===13||materialLayer===14||
   materialLayer===22||materialLayer===23||materialLayer===44||materialLayer===45||materialLayer===46||materialLayer===47)return 'largeFish'
  if(materialLayer===20||materialLayer===21||materialLayer===24||materialLayer===25||
@@ -7476,7 +7707,7 @@ float marinePath(){
 // so increasing ambient light cannot spread a blue sheen over the animal.
 vec3 inWater(vec3 pigment,vec3 highlight,float response){
  bool tetra=layer==2||layer==26;
- if(!tetra&&layer!=28&&layer!=42&&layer!=46&&layer!=50&&layer!=52)return inWater(pigment,1.);
+ if(!tetra&&layer!=28&&layer!=42&&layer!=46&&layer!=50&&layer!=52&&layer!=54)return inWater(pigment,1.);
  if(camera.w<.5)return pigment+highlight;
  float ambient=min(water.y,1.);
  float excess=1.-exp(-max(water.y-1.,0.));
@@ -7485,7 +7716,7 @@ vec3 inWater(vec3 pigment,vec3 highlight,float response){
  vec3 led=ledIllumination(pigment);
  lit=addLight(lit,led*(min(ledLight.a,1.)+response*max(0.,ledLight.a-1.)));
  // Use a shorter optical path for the unscaled animals in the small tank.
- float path=marinePath()*((tetra||layer==28||layer==50)?.42:1.);
+ float path=marinePath()*((tetra||layer==28||layer==50||layer==54)?.42:1.);
  vec3 transmission=exp(-path*vec3(.012,.006,.0038));
  vec3 scatter=vec3(.028,.185,.244)*(ambient+.25*excess)+led*.18*min(ledLight.a,1.);
  return lit*transmission+scatter*(1.-exp(-.006*path));
@@ -8297,6 +8528,16 @@ out vec2 detailUV,finDetail;
 out float m;
 `+vsCommon+`
 vec3 model(vec3 a){a.xy=rot(rotationFin.y)*a.xy;a.xz=rot(rotationFin.x)*a.xz;return a;}
+// Local arm tangent. The slower bend follows the common water flow,
+// while a smaller curl travels at a different phase along each arm.
+vec3 squidTangent(float u,float phase,float jet,vec3 arm){
+ float lag=phase*.66-u*3.25;
+ float curl=phase*.92-u*5.3+arm.z;
+ float flex=u*(1.-.48*jet);
+ vec2 slope=vec2(.21*sin(lag)+.22*u*sin(curl),
+                 .15*cos(lag*.81)+sign(arm.y)*.16*u*cos(curl*.89));
+ return normalize(vec3(-1.,flex*slope));
+}
 void main(){
  r=p;m=mat;baseColor=terrainColor;detailUV=terrainUV;finDetail=skin;
  vec3 world=p;
@@ -8311,6 +8552,66 @@ void main(){
   world=model(vec3(posed.x,p.y+fin,posed.y+fin*sign(p.z))*positionScale.w)+positionScale.xyz;
   vec2 bentNormal=bend*n.xz;
   normal=orbit(model(vec3(bentNormal.x,n.y,bentNormal.y)));
+ }else if(layer==54||layer==55){
+  vec3 q=p,axis=n;
+  q.x-=(${fireflySquidCenter.toFixed(4)});
+  float phase=rotationFin.z;
+  float drive=camera.w>.5?joint0.x:1.;
+  float turn=joint0.y,trail=joint0.z;
+  float jet=drive*pow(.5+.5*sin(phase),4.);
+  baseColor.x=.64+.36*sin(phase*.57);
+  if(mat==0.){
+   q.yz*=1.-.12*jet*sin(3.14159*skin.x);
+  }else if(mat==6.){
+   // The outside fin sweeps farther and leads the inside fin.
+   float side=sign(p.z),outside=-side*turn;
+   float bend=(.33+.12*outside)*sin(phase*1.8-5.*skin.x+.62*outside)*side;
+   float span=abs(p.z)*skin.y;
+   q.y+=span*sin(bend)*sign(p.z);
+   q.z+=span*(cos(bend)-1.)*sign(p.z);
+   axis.yz=rot(-bend)*axis.yz;
+  }else if(mat==4.||mat==5.||mat==7.){
+   float u=skin.x;
+   // Integrate the bend along each arm, sharing the same displacement
+   // around a cross-section so the tips trail without inflating the tube.
+   vec3 delta=vec3(0.);
+   float curl=trail*(1.12+.12*sign(terrainColor.y)*trail);
+   for(int i=0;i<4;i++){
+    float t=u*(float(i)+.5)*.25;
+    vec3 direction=squidTangent(t,phase,jet,terrainColor);
+    direction.xz=rot(-curl*t)*direction.xz;
+    delta+=direction+vec3(1.,0.,0.);
+   }
+   // Gather the arms in the wake as the mantle contracts. A short
+   // delay down each arm and a wider recovery keep the tips supple.
+   float stroke=phase-.66*u+.12*sin(terrainColor.z);
+   float gather=pow(.5+.5*sin(stroke),2.);
+   float spread=pow(.5+.5*sin(stroke+1.64),3.);
+   float flex=drive*smoothstep(.10,.86,u);
+   float fan=1.+flex*(.36*spread-.62*gather);
+   // Move ring centres without shrinking the diameter of each arm.
+   float angle=6.283185*skin.y;
+   vec2 radial=abs(terrainColor.y)*vec2(cos(angle),sin(angle));
+   q.yz+=(fan-1.)*(p.yz-radial);
+   q+=delta*(terrainColor.x*u*.25);
+   q.y+=.15*flex*sin(stroke-1.1+terrainColor.z)*(.95-.65*gather);
+   vec3 tangent=squidTangent(u,phase,jet,terrainColor);
+   axis.x+=dot(n.yz,tangent.yz);
+   // Keep cross-sections perpendicular to the curling arm.
+   q.xz+=(rot(-curl*u)*vec2(0.,radial.y)-vec2(0.,radial.y));
+   axis.xz=rot(-curl*u)*axis.xz;
+  }
+  // Flex below the collar, carrying the eyes and arm roots together.
+  // The mantle stays stiff and banks toward the inside of the turn.
+  float neck=-.22*mix(turn,trail,.55)*smoothstep(1.,1.54,-p.x);
+  vec2 pivot=vec2(-1.22-(${fireflySquidCenter.toFixed(4)}),0.);
+  q.xz=pivot+rot(neck)*(q.xz-pivot);
+  axis.xz=rot(neck)*axis.xz;
+  float bank=.36*turn;
+  q.yz=rot(bank)*q.yz;
+  axis.yz=rot(bank)*axis.yz;
+  normal=orbit(model(axis));
+  world=model(q*positionScale.w)+positionScale.xyz;
  }else if(layer==52||layer==53){
   vec3 q=p,axis=n;
   float phase=rotationFin.z,drive=joint0.x;
@@ -8477,6 +8778,29 @@ in vec2 detailUV,finDetail;
 in float m;
 out vec4 color;
 `+fsNoiseAndWater+fsMarine+fsWetEye+fsMappedNormal+fsFinRays+`
+// Two scales of irregular pigment cells, filtered at aquarium distance.
+float squidPigment(vec2 uv){
+ vec2 cell=floor(uv);
+ vec2 seed=vec2(hash(cell),hash(cell+17.2));
+ vec2 d=fract(uv)-.5-.55*(seed-.5);
+ float size=.055+.145*hash(cell+8.6);
+ float pixel=max(fwidth(uv.x),fwidth(uv.y));
+ float blur=.035+min(.22,.38*pixel);
+ float spot=1.-smoothstep(size-blur,size+blur,length(d));
+ return mix(spot*(.45+.55*seed.x),.055,smoothstep(.3,.95,pixel));
+}
+// Narrow, blue-white centres and a broader blue halo. Average below
+// pixel size so distant animals keep their glow without sparkling.
+vec2 squidLights(vec2 grid,float density,float jitter){
+ vec2 index=floor(grid);
+ vec2 seed=vec2(hash(index+2.1),hash(index+18.7));
+ vec2 d=fract(grid)-.5-jitter*(seed-.5);
+ float radius2=dot(d,d);
+ float sampleWidth=max(fwidth(grid.x),fwidth(grid.y));
+ float visible=step(hash(index+7.3),density)*(.6+.6*seed.y);
+ vec2 spots=exp(-vec2(54.,10.)*radius2)*visible;
+ return mix(spots,vec2(.052,.265)*density,smoothstep(.32,1.,sampleWidth));
+}
 float angelBand(float x,float width){
  return 1.-smoothstep(.32*width,width,abs(x));
 }
@@ -8714,11 +9038,143 @@ void tetraStripe(inout vec3 pigment,out vec3 highlight,float band,float facing,f
  highlight=mix(vec3(.052,.073,.08)*sheen,flash,band);
 }
 void main(){
- if(layer==53||layer==51||layer==49||layer==3||layer==8||layer==9||layer==27){color=vec4(.58,1.,.94,1.);return;}
+ if(layer==55||layer==53||layer==51||layer==49||layer==3||layer==8||layer==9||layer==27){color=vec4(.58,1.,.94,1.);return;}
  vec3 c=vec3(0.);
  float alpha=1.,causticWeight=.15;
  vec3 highlight=vec3(0.);
- if(layer==52){
+ vec3 emission=vec3(0.);
+ if(layer==54){
+  vec3 N=normalize(normal),V=normalize(view),L=normalize(vec3(.28,.81,.52));
+  if(dot(N,V)<0.)N=-N;
+  float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
+  vec3 H=normalize(V+L);
+  float glossScale=1.;
+  causticWeight=.045;
+  float part=round(m),light=0.,halo=0.;
+  float darkness=1.-smoothstep(.0,1.,water.y);
+  float pulse=.77+.42*baseColor.x;
+  vec3 pearl=vec3(.84,.84,.81);
+  c=mix(pearl,vec3(.79,.46,.25),smoothstep(-.62,.77,r.y));
+  if(part==0.||part==1.||part==4.||part==5.||part==7.){
+   // Use local coordinates so the mottling stays attached to the skin.
+   vec2 skinPoint=r.xy+vec2(.36,-.71)*r.z;
+   float cloud=noise(skinPoint*1.7)*.68+noise(skinPoint*4.5)*.32;
+   vec2 uv=finDetail*(part==0.?vec2(72.,55.):part==1.?vec2(27.,38.):vec2(37.,8.));
+   uv+=1.7*vec2(cloud,noise(skinPoint*2.6));
+   float pigment=squidPigment(uv)+.58*squidPigment(1.63*uv+13.);
+   // Low folds and finer stippling perturb the reflected light. Fade out
+   // the fine relief before the pattern falls below the pixel footprint.
+   vec2 folds=vec2(r.x,skinPoint.y)*vec2(3.4,8.3);
+   vec2 grain=vec2(noise(uv*.65),noise(uv*.65+31.))-.5;
+   float resolved=1.-smoothstep(.35,1.25,max(fwidth(uv.x),fwidth(uv.y)));
+   vec2 relief=.20*(vec2(noise(folds),noise(folds+18.))-.5)
+              +resolved*(.19+.24*pigment)*grain;
+   N=mappedNormal(N,finDetail,vec3(relief,1.));
+   if(part==0.){
+    // Render one layer of skin over the opaque inner mass. Preserve a
+    // pearly silhouette and let the thin tip transmit more light.
+    if(dot(normal,view)<0.)discard;
+    float dorsal=smoothstep(-.53,.66,r.y+.24*(cloud-.5));
+    float amber=clamp(.14+.57*dorsal+.58*(cloud-.5)-.24*smoothstep(.57,.986,1.-finDetail.x),0.,1.);
+    c=mix(vec3(.78,.86,.87),vec3(.84,.40,.16),amber);
+    c=mix(c,vec3(.34,.095,.035),pigment*(.34+.47*amber));
+    float lip=smoothstep(.953,.995,finDetail.x);
+    alpha=clamp(.63+.13*cloud+.13*rim+.11*pigment+.1*lip-.18*smoothstep(.657,.994,1.-finDetail.x),.45,.95);
+    c+=vec3(.08,.12,.14)*rim+.06*lip;
+    glossScale=.53+.61*cloud;
+   }else{
+    c=mix(c,pearl,.68)+.09*(cloud-.5);
+    c*=1.-.3*pigment;
+   }
+   if(part==0.||part==1.){
+    // Angle around the mantle keeps the side lights visible at the
+    // taper. The dorsal skin only receives scattered light.
+    float belly=-cos(6.283185*finDetail.y);
+    float side=smoothstep(-.24,.09,belly);
+    // Fold the upper half onto the ventral pattern. Only a diffuse
+    // reflection passes through the dorsal skin, strongest near the sides.
+    float reflected=.25+abs(fract(finDetail.y+.25)-.5);
+    float density=mix(.61,.99,smoothstep(.0,.81,abs(belly)));
+    vec2 grid=vec2(finDetail.x,reflected)*(part==0.?vec2(48.,40.):vec2(17.,32.));
+    grid.x+=.28*sin(6.283185*reflected*5.)+.34*cloud;
+    grid.y+=.24*sin(13.*finDetail.x);
+    if(part==0.){
+     density*=.56+.44*smoothstep(.03,.46,finDetail.x);
+     side*=smoothstep(.024,.09,abs(r.z));
+    }
+    vec2 spots=squidLights(grid,density,.48);
+    float dorsalGlow=1.-smoothstep(-.90,.08,belly);
+    float scatterWeight=(1.-side)*(.76-.26*smoothstep(.0,1.,-belly));
+    light=1.62*spots.x*side;
+    halo=(.52*side+scatterWeight)*spots.y+(.32+.16*side+.47*rim)*(.63+.66*cloud);
+    if(part==0.){
+     halo+=.42*smoothstep(.94,1.,finDetail.x);
+     halo+=dorsalGlow*(.16+.21*cloud)*(.45+.55*darkness);
+    }
+    else halo+=.15;
+   }else{
+    // Paired rows on the ventral arms, dimmer light on adjacent arms.
+    float u=finDetail.x;
+    float strength=part==4.?.75:1.23;
+    vec2 rows=vec2(u*(part==4.?21.:25.),finDetail.y*2.);
+    rows.y-=.19*sin(6.283185*finDetail.y);
+    vec2 spots=squidLights(rows,1.,.12);
+    light=strength*spots.x;
+    halo=.31+.41*rim+.49*strength*spots.y;
+    if(part==5.){
+     // Three distinct blue organs at each fourth arm tip.
+     float k=(u-.90)/.055;
+     float d=k-clamp(round(k),-1.,1.);
+     c*=1.-.88*smoothstep(.79,.84,u);
+     light+=2.15*exp(-14.*d*d);
+     halo+=.87*exp(-1.7*d*d);
+    }
+   }
+  }else if(part==8.){
+   float tint=noise(r.xy*2.+r.z)*.33+.52*smoothstep(-.45,.4,r.y);
+   c=mix(vec3(.81,.61,.44),vec3(.51,.19,.055),tint);
+   glossScale=.12;
+   halo=.29+.21*rim;
+  }else if(part==2.){
+   // Radial fibres beneath the smooth cornea, bounded by a dark limbus.
+   vec2 eye=(r.xy+vec2(1.93,.025))/vec2(.474,.49);
+   float radius=length(eye),a=atan(eye.x,-eye.y);
+   float u=finDetail.x;
+   vec2 spoke=eye/radius;
+   float strands=noise(spoke*26.+u*1.8);
+   float fleck=noise(eye*11.);
+   float fibres=mix(.5,strands,1.-smoothstep(.04,.19,fwidth(radius)));
+   float ring=smoothstep(.0,.14,u)*(1.-smoothstep(.70,.98,u));
+   c=mix(vec3(.23,.35,.42),vec3(.77,.58,.32),smoothstep(-.36,.69,eye.y+.3*fleck));
+   c*=.38+.62*ring;
+   c+=ring*(.28*(fibres-.5)+.21*(fleck-.5));
+   c+=vec3(.10,.19,.21)*exp(-125.*(u-.22)*(u-.22));
+   N=mappedNormal(N,finDetail,vec3(.065*(fleck-.5),.23*(fibres-.5),1.));
+   glossScale=1.25;
+   // Five ventral organs follow the lower rim of the inset eye.
+   float k=clamp(round(a/.39),-2.,2.);
+   vec2 d=vec2(a-.39*k,radius-.87);
+   light=.76*exp(-dot(d*d,vec2(116.,290.)));
+   halo=.12+.19*ring+.28*light;
+  }else if(part==3.){
+   c=mix(vec3(.008,.013,.025),vec3(.042,.071,.093),pow(finDetail.x,4.));
+   glossScale=1.38;
+   vec2 glint=(r.xy+vec2(1.994,-.061))/vec2(.044,.032);
+   highlight=vec3(.55,.66,.71)*exp(-dot(glint,glint));
+  }else if(part==6.){
+   float edge=smoothstep(.84,1.,finDetail.y);
+   halo=.23*(1.-finDetail.y)+.15*rim+.10*edge;
+   alpha=.36+.16*rim+.12*finDetail.y+.09*edge;
+   c=mix(pearl,vec3(.98,.70,.44),.36*finDetail.y);
+  }
+  // Keep wet highlights separate from the diffuse ambient response.
+  float shine=pow(clamp(dot(N,H),0.,1.),part==3.?84.:49.);
+  c*=.51+.45*max(0.,dot(N,L));
+  highlight+=glossScale*(vec3(.14,.17,.19)*shine+vec3(.035,.055,.07)*rim);
+  vec3 coreColor=mix(vec3(.045,.38,1.),vec3(.56,.96,1.),smoothstep(.14,1.21,light));
+  vec3 scatter=vec3(.028,.37,1.)*halo*(.36+.78*darkness);
+  emission=(coreColor*light+scatter)*pulse*exp(-.006*marinePath());
+ }else if(layer==52){
   causticWeight=.041;
   c=oarfishColor(alpha,highlight);
  }else if(layer==50){
@@ -8850,8 +9306,15 @@ void main(){
   }
  }
  if(water.z>.5&&causticWeight>0.)c*=1.+causticWeight*caustic(worldPoint);
- float response=(layer==2||layer==26)?.16:.26;
- color=vec4(inWater(c,highlight,response),alpha);
+ float response=layer==54?.13:(layer==2||layer==26)?.16:.26;
+ vec3 lit=inWater(c,highlight,response);
+ // Compress only the brightest squid reflections and luminous tips.
+ if(layer==54){
+  lit+=emission;
+  vec3 excess=max(lit-.78,vec3(0.));
+  lit=min(lit,vec3(.78))+.22*(1.-exp(-excess/.22));
+ }
+ color=vec4(lit,alpha);
 }`,
   },
   largeFish:{
@@ -9797,6 +10260,7 @@ function createShaderPrograms(gl         )                                      
 
 
 
+
 const get=(id       )=>document.getElementById(id)
 let canvas=document.querySelector('canvas')
 const ledOutputGain=5
@@ -9936,6 +10400,7 @@ async function run(gl                       ,decodedTextures                   ,
   axolotl:{name:'ウーパールーパー',latin:'Ambystoma mexicanum',label:'ウーパールーパー',length:axolotlLength,angle:.79,elevation:.14,soloScale:1},
   mendako:{name:'メンダコ',latin:'Opisthoteuthis depressa',label:'メンダコ',length:mendakoSpan,angle:.22,elevation:.15,soloScale:mendakoScale,upright:true},
   cardinal:{name:'カージナルテトラ',latin:'Paracheirodon axelrodi',label:'カージナルテトラ',length:cardinalLength,angle:.42,elevation:.09,soloScale:cardinalBaseScale},
+  fireflySquid:{name:'ホタルイカ',latin:'Watasenia scintillans',label:'ホタルイカ',length:fireflySquidLength,angle:.32,elevation:.21,soloScale:fireflySquidScale},
   clione:{name:'ハダカカメガイ（クリオネ）',latin:'Clione elegantissima',label:'クリオネ',length:clioneLength*1.22,angle:1.48,elevation:.06,soloScale:clioneBaseScale,upright:true},
  }
  function leadAnimal(kind            )                                             {
@@ -10111,7 +10576,13 @@ async function run(gl                       ,decodedTextures                   ,
    return {mesh:creatureGeometry(model,Math.max(4,preferences.counts.oarfish),indexedStride),opaque:model.opaqueCount,layer:52}
   }
   let oar
+  function createSquidMesh(){
+   const model=makeFireflySquid()
+   return {mesh:creatureGeometry(model,Math.max(8,preferences.counts.fireflySquid),indexedStride,2),opaque:model.opaqueCount,layer:54}
+  }
+  let squid
   const featureMeshes={
+   get fireflySquid(){return squid??=createSquidMesh()},
    get oarfish(){return oar??=createOarfishMesh()},
    get blueAngel(){return angel??=createAngelMesh()},
    get seaTurtle(){
@@ -11116,7 +11587,7 @@ async function run(gl                       ,decodedTextures                   ,
     }
     else{
      f.tick(p)
-     if(soloSpecies==='oarfish'||soloSpecies==='blueAngel'||soloSpecies==='seaTurtle'||soloSpecies==='turtle'||soloSpecies==='whaleShark'||soloSpecies==='mendako'||soloSpecies==='combJelly'||soloSpecies==='victoria'||soloSpecies==='tima')soloDriftTime+=dt*p.hz/defaultSwim.hz
+     if(soloSpecies==='fireflySquid'||soloSpecies==='oarfish'||soloSpecies==='blueAngel'||soloSpecies==='seaTurtle'||soloSpecies==='turtle'||soloSpecies==='whaleShark'||soloSpecies==='mendako'||soloSpecies==='combJelly'||soloSpecies==='victoria'||soloSpecies==='tima')soloDriftTime+=dt*p.hz/defaultSwim.hz
     }
     acc-=dt
     steps++
@@ -11207,11 +11678,13 @@ async function run(gl                       ,decodedTextures                   ,
    scale:soloSpec.soloScale*p.size/100,
    yaw:f.yaw,
    pitch:soloSpec.upright?f.pitch*.2:f.pitch,
-   phase:soloSpecies==='oarfish'?6.3*soloDriftTime:soloSpecies==='blueAngel'?7.2*soloDriftTime:soloSpecies==='seaTurtle'?seaTurtlePhase(soloDriftTime):soloSpecies==='turtle'?4.32*soloDriftTime:soloSpecies==='whaleShark'?sharkPhase(soloDriftTime):soloSpecies==='tima'?timaPhase:soloSpecies==='victoria'?victoriaPhase:soloSpecies==='combJelly'?soloDriftTime:
+   phase:soloSpecies==='fireflySquid'?3.6*soloDriftTime:soloSpecies==='oarfish'?6.3*soloDriftTime:soloSpecies==='blueAngel'?7.2*soloDriftTime:soloSpecies==='seaTurtle'?seaTurtlePhase(soloDriftTime):soloSpecies==='turtle'?4.32*soloDriftTime:soloSpecies==='whaleShark'?sharkPhase(soloDriftTime):soloSpecies==='tima'?timaPhase:soloSpecies==='victoria'?victoriaPhase:soloSpecies==='combJelly'?soloDriftTime:
     soloSpecies==='mendako'?3.52*soloDriftTime:f.phase,
    effort:soloSpecies==='oarfish'?.65*p.amp/defaultSwim.amp:soloSpecies==='seaTurtle'?clamp(p.amp/defaultSwim.amp,0,1.15):soloSpecies==='tima'?clamp(timaPulse(timaPhase)*p.amp/defaultSwim.amp,0,1):
     soloSpecies==='victoria'?clamp(victoriaPulse(victoriaPhase)*p.amp/defaultSwim.amp,0,1):
     clamp(f.power*(p.amp/defaultSwim.amp),0,1.8),
+   frontBend:soloSpecies==='fireflySquid'?Math.tanh((f.yaw-f.history[14])*6):undefined,
+   rearBend:soloSpecies==='fireflySquid'?Math.tanh((f.history[14]-f.history[49])*2.4):undefined,
    curvature:soloSpecies==='oarfish'?1.74*Math.tanh((f.yaw-f.history[59])*1.55):undefined,
    gillTime:f.time,
    jawOpen:soloSpecies==='arowana'?soloArowanaJaw(f.time):0,
